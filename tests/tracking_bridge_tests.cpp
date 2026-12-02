@@ -412,7 +412,13 @@ int main() {
         CHECK(diagnostic[0].observed_time_valid);
     });
     test("core_rejects_legacy_default_and_lossy_provenance", [] {
-        check_core_rejects(PoseObservation{1, 500000, 1, true}, Outcome::InvalidInput);
+        // Legacy-style observation: only the four leading fields are set.
+        PoseObservation legacy;
+        legacy.frame_id = 1;
+        legacy.capture_pi_us = 500000;
+        legacy.calibration_id = 1;
+        legacy.tracked = true;
+        check_core_rejects(legacy, Outcome::InvalidInput);
         auto pose = tracked_pose(1, 500000, person_for_slot(1));
         pose.calibration_id = 999;
         check_core_rejects(pose, Outcome::InvalidInput);

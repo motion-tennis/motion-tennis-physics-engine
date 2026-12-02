@@ -1,0 +1,159 @@
+// Proposed Pi <-> Unity contract, wire version 0.4.
+//
+// Proposal of the physics sub-team, 2026-12-02. To be confirmed by the game
+// team at the integration test; NOT centrally agreed and not part of the
+// documentation repository. Follows ADR 0014: Unity owns ball motion,
+// ball-racket contact, serves, avatar movement, scoring and the match. The Pi
+// sends racket pose and a serve observation; it never declares a hit.
+//
+// Transport: UDP, exactly one Envelope per datagram, at most 1200 bytes.
+//   Pi -> Unity: racket_input and pi_status to the laptop, UDP 41050 (configurable).
+//   Unity -> Pi: input_result to the Pi, UDP 41051.
+//
+// Coordinates: right-handed, metres, +Y up; quaternion [x, y, z, w], normalized,
+// active local-to-target rotation (documentation/docs/coordinates-and-time.md).
+// Unity is left-handed; it converts with its own adapter (for example negate z
+// of positions/velocities and the x/y quaternion components). The Pi does not
+// convert.
+//
+// Time: there is no clock synchronization between Pi, controllers, camera and
+// Unity. Every *_pi_us value is the Pi monotonic clock; imu_source_time_us is
+// the controller clock. Unity must not compare these with its own clock.
+//
+// Rules:
+// - Unity answers every RacketInput with exactly one InputResult, also for
+//   inputs it cannot use (INVALID_INPUT or TECHNICAL_FAILURE). The Pi times out
+//   an input after 40 ms (Pi clock, configurable) and then ignores its result.
+// - unity_session_id is a random nonzero value chosen at every Unity start and
+//   present in every result (and in the Envelope sender_session_id). A new
+//   value means a Unity restart: the Pi drops all pending inputs.
+// - contact_id is nonzero only for HIT and strictly increases within a Unity
+//   session. The Pi cues a contact at most once; a repeated or lower contact
+//   ID gets no cue. For one sustained contact, report HIT once.
+// - Unity decides serves; serve_candidate is only an observation.
+// - Proto3 omits zero values; 0 enum values mean "unspecified". A result with
+//   DISPOSITION_UNSPECIFIED is rejected by the Pi.
+// - Every uint64 stays below 2^56 to keep varints at most eight bytes.
+syntax = "proto3";
+package motion.v04;
+
+message Envelope {
+  uint32 major = 1;               // 0
+  uint32 minor = 2;               // 4
+  uint64 sender_session_id = 3;   // Pi session (Pi -> Unity) or Unity session (Unity -> Pi)
+  uint64 message_seq = 4;         // Per sender session, starts at 1, +1 per datagram
+  oneof body {
+    RacketInput racket_input = 10;
+    InputResult input_result = 11;
+    PiStatus pi_status = 12;
+  }
+}
+
+message Vector3 { float x = 1; float y = 2; float z = 3; }
+message Quaternion { float x = 1; float y = 2; float z = 3; float w = 4; }
+
+// Correlation identity of one controller sample. Unity copies it unchanged
+// into the InputResult that answers the input.
+message InputIdentity {
+  uint64 run_id = 1;
+  uint64 pi_session_id = 2;           // Random per Pi node start
+  uint32 controller_id = 3;
+  uint64 controller_boot_session = 4; // Derived from the controller's 16-byte boot session
+  uint64 request_sequence = 5;        // Controller transaction sequence
+  uint64 sample_id = 6;               // Controller IMU sample
+  uint32 player_slot = 7;             // 1..4; slots 1/2 team A, 3/4 team B
+  uint32 association_version = 8;
+  uint32 calibration_id = 9;
+}
+
+enum InputQuality {
+  QUALITY_UNSPECIFIED = 0;
+  QUALITY_GOOD = 1;               // IMU orientation and fresh camera grip position
+  QUALITY_IMU_ONLY = 2;           // No fresh camera frame: position_valid is false
+  QUALITY_SENSOR_SATURATED = 3;   // Controller reported IMU saturation
+}
+
+// One per controller sample (about 200 Hz per controller), sent immediately.
+message RacketInput {
+  InputIdentity identity = 1;
+  uint64 imu_source_time_us = 2;  // Controller clock, unmapped
+  uint64 capture_pi_us = 3;       // Pi receive time of the controller sample
+  uint64 fusion_pi_us = 4;        // Pi time the pose was computed
+  uint64 camera_frame_id = 5;     // Camera frame used for the position, 0 if none
+  uint32 camera_person_id = 6;
+  // Grip position in the body-local frame of the calibrated player: origin
+  // between the shoulders, x to the player's right, y up, z backward
+  // (right-handed; forward reach is negative z), metres.
+  // x/y come from the camera wrist joint scaled by the calibrated shoulder
+  // width (2.5D). z is NOT measured; it is a calibrated constant.
+  Vector3 grip_position_m = 7;
+  bool position_valid = 8;        // False without a camera frame younger than 80 ms
+  bool depth_measured = 9;        // Always false in this version
+  // Racket orientation, body-local frame. Yaw is relative to the controller's
+  // start pose (gyro integration with gravity correction), not an absolute heading.
+  Quaternion orientation = 10;
+  bool orientation_valid = 11;
+  Vector3 angular_velocity_rad_s = 12;  // Body-local frame
+  Vector3 linear_velocity_m_s = 13;
+  bool linear_velocity_valid = 14;      // Always false in this version
+  InputQuality quality = 15;
+  // Serve observation: the same nonzero gesture_id while the gesture lasts.
+  bool serve_candidate = 16;
+  uint32 gesture_id = 17;
+  uint64 serve_onset_pi_us = 18;
+}
+
+enum Disposition {
+  DISPOSITION_UNSPECIFIED = 0;  // Invalid; rejected by the Pi
+  APPLIED_NO_CONTACT = 1;       // Input used, no contact: Pi replies MISS without cue
+  HIT = 2;                      // Collision detected by Unity: Pi cues it once
+  COMPLETED_MISS = 3;           // A swing ended without contact: Pi sends a miss cue
+  INVALID_INPUT = 4;            // Unity could not use the input
+  TECHNICAL_FAILURE = 5;        // Unity-side failure; never a tennis miss
+}
+
+enum ServeDisposition {
+  SERVE_NOT_SUPPLIED = 0;       // Default: no serve candidate in the input
+  SERVE_USED = 1;
+  SERVE_IRRELEVANT_PHASE = 2;
+  SERVE_WRONG_SERVER = 3;
+  SERVE_STALE = 4;
+  SERVE_DUPLICATE = 5;
+}
+
+// Exactly one per RacketInput.
+message InputResult {
+  InputIdentity identity = 1;     // Copied unchanged from the RacketInput
+  uint32 gesture_id = 2;          // Copied from the RacketInput
+  uint64 unity_session_id = 3;    // Random nonzero per Unity start
+  uint64 unity_tick = 4;          // Unity frame counter when the input was applied
+  Disposition disposition = 5;
+  uint64 contact_id = 6;          // HIT only: strictly increasing per Unity session
+  uint64 contact_tick = 7;        // HIT only: nonzero Unity frame of the contact
+  ServeDisposition serve = 8;
+  bool feedback_eligible = 9;     // HIT or COMPLETED_MISS only: the player should feel it
+}
+
+message ControllerStatus {
+  uint32 controller_id = 1;
+  uint32 player_slot = 2;
+  bool connected = 3;             // A sample arrived within the last 500 ms
+  uint32 last_sample_age_ms = 4;
+  float samples_per_s = 5;
+}
+
+// Sent by the Pi every 100 ms. Informational; Unity need not answer.
+message PiStatus {
+  uint64 pi_session_id = 1;
+  uint64 pi_time_us = 2;
+  bool camera_connected = 3;      // A camera datagram arrived within the last 500 ms
+  uint32 camera_last_frame_age_ms = 4;
+  repeated ControllerStatus controllers = 5;
+  uint64 inputs_sent = 6;
+  uint64 results_accepted = 7;
+  uint64 timeouts = 8;
+  uint64 feedback_routed = 9;
+  uint64 inputs_rejected = 10;
+  uint64 results_rejected = 11;
+  uint64 replies_sent = 12;
+}

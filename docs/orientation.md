@@ -4,25 +4,23 @@
 
 ## Purpose and ownership
 
-This component runs on the available Raspberry Pi 3 Model B. It combines controller samples and continuously acquired webcam pose, owns runtime source-to-Pi clock mappings and calculates authoritative match changes. The Windows game service stores the versioned committed result. Camera inference and rendering stay on the laptop.
+This component runs on the available Raspberry Pi 3 Model B. Under [ADR 0014](https://github.com/motion-tennis/documentation/blob/main/docs/adr/0014-unity-ball-authority-and-pi-racket-input.md) and the [successor contract](https://github.com/motion-tennis/documentation/blob/main/docs/unity-authority-contract.md) (user decision 2026-12-02) it fuses controller samples and webcam pose into a calibrated racket pose, recognizes serve motion, sends both together to Unity, owns runtime source-to-Pi clock mappings and routes Unity's correlated result as feedback to the originating ESP32. Camera inference and rendering stay on the laptop.
 
 | Input/output | Responsibility |
 | --- | --- |
 | Controller samples and pose observations | Validate identity, calibration, capture age and uncertainty; preserve per-source/sample/frame provenance and bounded histories |
 | Setup and control | Own confirmed controller/person/team associations and readiness; coordinate source-to-Pi clock mapping |
-| Required game query/response | Send one logical query per selected transaction and receive an atomic versioned snapshot before calculation |
-| Candidate match update/commit result | Integrate and evaluate ordered inputs; submit one atomic version-checked candidate and resolve acceptance before confirming gameplay feedback |
-| Controller feedback and trace | Return correlated outcomes, retain local deadlines/failure accounting and export diagnostic evidence asynchronously |
+| `racket_input` to Unity (proposed) | One correlated input per source sample with racket pose and serve observation |
+| `input_result` from Unity (proposed) | Route one feedback per contact to the originating controller; late or expired results never actuate |
+| Trace | Retain local deadlines and failure accounting; export diagnostic evidence asynchronously |
 
-Pi alone calculates ball motion, automatic avatar roots/headings, body-relative racket contacts, serve phases and score changes. The PC is not a second scorer or avatar controller. Periodic-only batches use the same query/commit path. The independent IMU threshold marker is diagnostic and never gates the continuous 200 Hz controller stream.
+Unity alone decides ball motion, ball-racket contact and whether a serve observation is useful. The Pi must not compute a competing ball trajectory or declare a hit. Avatar movement, scoring and complete-match ownership are open. Wire version `0.4` is only proposed. The independent IMU threshold marker is diagnostic and never gates the continuous 200 Hz controller stream.
 
 ## What exists and what remains open
 
-Repository inspection on 2026-10-25 found documentation and the MIT license only. The S1 batch core (2026-11-05) adds a C++20/CMake build, deterministic ball/avatar integration, bounded input selection, the query/commit state machine with fake adapters and host fixtures; see [S1 batch core](s1-batch-core.md). There is still no fusion, transport, generated codec, rules engine or Pi build, and a verified 64-bit Pi OS profile remains proposed. Hardware availability does not establish timing capacity. Reinspect current files for each task and use the [central status](https://github.com/motion-tennis/documentation/blob/main/docs/project-status.md) for project progress.
+The S1 batch core (2026-11-05) and typed tracking consumer (2026-11-11) are the **historical v0.3 baseline**: a C++20/CMake build, deterministic ball/avatar integration, the query/commit state machine with fake adapters and host fixtures; see [S1 batch core](s1-batch-core.md) and [tracking consumer](s1-tracking-consumer.md). The tracking consumer remains the fusion input path. The successor racket-input slice, its dependency-free codec, simple fusion and the `pi_node` runtime are described in [S1 racket input](s1-racket-input.md) and the [integration test runbook](integration-test.md); they are checked on a host only. There is no clock mapping or measured Pi build yet, and a verified 64-bit Pi OS profile remains proposed. Hardware availability does not establish timing capacity. Reinspect current files for each task and use the [central status](https://github.com/motion-tennis/documentation/blob/main/docs/project-status.md) for project progress.
 
-The 2026-11-11 [typed tracking consumer](s1-tracking-consumer.md) adds bounded atomic frame ingest, full source-joint/timestamp provenance, explicit confirmed bindings and immutable Pi-map validation, conservative uncertainty gates and restart/loss handling. The paired tracking repository exercises generated-codec producer output through this consumer with synthetic bindings and maps. The [2026-11-19 controller replay repair](s1-batch-core.md#controller-transaction-replay--2026-11-19) brings the two CTest targets to 60 passing host checks. Live transport, physical association, clock fitting and geometric fusion remain open.
-
-The proposed v0.3 shared schema defines complete doubles setup and ball/avatar/serve/rally/score state with atomic update and bounded state-stream framing. Use the reviewed fixtures and hashes in the [S0 baseline](https://github.com/motion-tennis/documentation/blob/main/docs/s0-baseline.md) before dependent implementation. The [component review](s0-contract-review.md) records invariants and the first S1 handoff. Do not invent private fields or silently change the continuous input/timing profile.
+The v0.3 schema, profile and fixtures in the [S0 baseline](https://github.com/motion-tennis/documentation/blob/main/docs/s0-baseline.md) are kept as a reproducible baseline; the [component review](s0-contract-review.md) records its invariants. Do not invent private fields, reinterpret v0.3 bytes as the successor model or silently change the continuous input/timing profile.
 
 ## Reading order
 
@@ -31,9 +29,9 @@ The proposed v0.3 shared schema defines complete doubles setup and ball/avatar/s
 3. Read the [physics design](https://github.com/motion-tennis/documentation/blob/main/docs/physics.md), [gameplay](https://github.com/motion-tennis/documentation/blob/main/docs/gameplay.md), [assignment](https://github.com/motion-tennis/documentation/blob/main/docs/player-assignment.md) and [coordinates/time](https://github.com/motion-tennis/documentation/blob/main/docs/coordinates-and-time.md).
 4. Read the assigned [protocol](https://github.com/motion-tennis/documentation/blob/main/docs/protocol.md)/[schema](https://github.com/motion-tennis/documentation/blob/main/spec/motion.proto)/[profile](https://github.com/motion-tennis/documentation/blob/main/spec/reference-profile.json) boundary, [timing](https://github.com/motion-tennis/documentation/blob/main/docs/timing.md) and [debug evidence](https://github.com/motion-tennis/documentation/blob/main/docs/debugging.md).
 
-## Bounded S0 task options
+## Bounded task options
 
-When central status authorizes S0, select one deliverable: review the full-match candidate/rollback invariants; specify deterministic ordering and periodic-only fixtures; enumerate bounded-size/query/commit/failure cases; or define fake state/pose/controller adapter contracts for the later minimal slice. Keep these contract and planning tasks separate from new simulation, networking, fusion, movement or scoring code. Shared-schema changes need an explicitly coordinated documentation-repository scope.
+Select one deliverable authorized by central status: for example fake Unity/pose/controller adapter contracts, racket-input and serve-observation fixtures, correlation/feedback/failure-accounting cases, or fusion input handling. Keep contract and planning tasks separate from transport or fusion code. Shared-schema changes need an explicitly coordinated documentation-repository scope.
 
 ## Checks available now
 
