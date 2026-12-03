@@ -2,6 +2,8 @@
 
 [Repository home](../README.md) · [Batch core](s1-batch-core.md) · [Shared stage](https://github.com/motion-tennis/documentation/blob/main/docs/project-status.md)
 
+> **Successor note.** This v0.3 consumer remains the fusion input path under [ADR 0014](https://github.com/motion-tennis/documentation/blob/main/docs/adr/0014-unity-ball-authority-and-pi-racket-input.md). Its pose ingest, binding and map validation are reused; only the downstream query/commit use is historical.
+
 ## Task and evidence boundary
 
 This is the user-authorized offline S1 tracking input bridge and validation slice, prepared on `task/s1-tracking-consumer-compatibility` from physics `51f153593d83bf4872302f7ab286ce458389cd5f`. The shared status baseline is `documentation@683cd45352e38ac66738fdee3bd5dba1614a9ab0`; the tracking producer baseline is `0509fbd8cc15dd7b5a1a640814b66e890aef1ca3`. On 2026-11-11, the project user explicitly authorized committing, merging and pushing the tracking, physics and documentation changes to remote `main`. The containing commits and remote refs establish publication separately from validation. S1 remains active/incomplete; no later stage or hardware claim is released.

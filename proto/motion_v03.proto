@@ -1,0 +1,406 @@
+// Pinned copy of motion-tennis-controller evaluation/esp32s3-zero/zero_blink/proto/motion.proto
+// (controller commit d719538, MIT License, copyright 2026 Viktor Hofer), copied unchanged
+// below this note. Used by the Pi node codec tests and the Python simulators in tools/.
+// Do not edit; update by copying a newer controller version.
+
+syntax = "proto3";
+package motion.v03;
+
+// Proposed contract, not a runtime implementation. See docs/protocol.md.
+// UUID fields are exactly 16 bytes; hashes are exactly 32 bytes.
+// Controller/pose UDP envelopes are at most 1200 bytes, without fragmentation.
+// Pi/PC state and publication envelopes use bounded 8192-byte TCP frames.
+// Every uint64 is limited to 2^56 - 1 to bound varints to eight bytes.
+// Start a new applicable session before reaching that counter/timestamp limit.
+message Envelope {
+  uint32 major = 1;
+  uint32 minor = 2;
+  uint32 sender_id = 3;
+  bytes sender_session_id = 4;
+  uint64 message_seq = 5;
+  uint64 sent_time_us = 6;
+  uint32 clock_id = 7;
+  bytes run_id = 8;
+  oneof body {
+    ControllerInput controller_input = 20;
+    SkeletonFrame skeleton_frame = 21;
+    FrameStatus frame_status = 22;
+    BallStateRequest ball_state_request = 23;
+    BallStateResponse ball_state_response = 24;
+    StateUpdate state_update = 25;
+    StateCommitResult state_commit_result = 26;
+    FeedbackResult feedback_result = 27;
+    StatePublication state_publication = 28;
+    Hello hello = 40;
+    HelloResult hello_result = 41;
+    Association association = 42;
+    ClockExchange clock_exchange = 43;
+    ControlCommand control_command = 44;
+    MatchSetup match_setup = 45;
+  }
+}
+
+message Transaction {
+  uint32 controller_id = 1;
+  bytes session_id = 2;
+  uint64 request_seq = 3;
+}
+message Vector3 { float x = 1; float y = 2; float z = 3; }
+message Quaternion { float x = 1; float y = 2; float z = 3; float w = 4; }
+enum TimeKind { TIME_UNKNOWN = 0; IRQ_MONOTONIC = 1; SENSOR_CAPTURE = 2; DRIVER_FRAME = 3; PRESENTATION = 4; }
+message SourceTime {
+  uint64 value_us = 1;
+  uint32 clock_id = 2;
+  TimeKind kind = 3;
+  uint32 uncertainty_us = 4;
+  bool timing_valid = 5;
+}
+message ControllerInput {
+  Transaction transaction = 1;
+  uint64 t0_us = 2;
+  uint64 sample_id = 3;
+  SourceTime capture = 4;
+  uint64 original_sensor_ticks = 5;
+  uint32 association_version = 6;
+  uint32 calibration_id = 7;
+  Vector3 specific_force_m_s2 = 8;
+  Vector3 angular_velocity_rad_s = 9;
+  bool sensor_saturated = 10;
+  uint32 battery_millivolts = 11;
+}
+enum TrackingState { TRACKING_UNSPECIFIED = 0; TRACKED = 1; INFERRED = 2; UNAVAILABLE = 3; }
+message Joint2D {
+  uint32 coco_joint_index = 1;
+  float x_normalized = 2;
+  float y_normalized = 3;
+  float score = 4;
+  TrackingState state = 5;
+}
+message SkeletonFrame {
+  uint64 frame_id = 1;
+  uint32 person_id = 2;
+  SourceTime capture = 3;
+  uint64 processing_complete_us = 4;
+  uint32 processing_clock_id = 5;
+  uint32 image_width = 6;
+  uint32 image_height = 7;
+  uint32 calibration_id = 8;
+  TrackingState state = 9;
+  repeated Joint2D joints = 10;
+  // One person per datagram. Coordinates refer to the original undistorted image.
+}
+message FrameStatus {
+  uint64 frame_id = 1;
+  repeated uint32 person_ids = 2;
+  uint64 frames_dropped_total = 3;
+  bool camera_ready = 4;
+}
+message QueryEntry { uint64 query_id = 1; Transaction transaction = 2; }
+message BallStateRequest {
+  bytes game_session_id = 1;
+  uint64 writer_epoch = 2;
+  uint64 batch_id = 3;
+  repeated QueryEntry queries = 4;
+  // Empty queries means periodic-only work, never an unidentified controller input.
+}
+message Ball {
+  Vector3 position_m = 1;
+  Vector3 velocity_m_s = 2;
+  float radius_m = 3;
+  uint32 calibration_id = 4;
+}
+message Snapshot {
+  bytes game_session_id = 1;
+  uint64 state_version = 2;
+  uint64 simulation_tick = 3;
+  uint32 tick_duration_us = 4;
+  reserved 5;
+  reserved "ball";
+  MatchState match = 6;
+}
+enum QueryStatus { QUERY_UNSPECIFIED = 0; QUERY_OK = 1; QUERY_REJECTED = 2; }
+message BallStateResponse {
+  uint64 batch_id = 1;
+  repeated QueryEntry queries = 2;
+  QueryStatus status = 3;
+  Snapshot snapshot = 4;
+  string reason = 5;
+  uint64 writer_epoch = 6;
+  bytes game_session_id = 7;
+}
+enum Outcome {
+  OUTCOME_UNSPECIFIED = 0;
+  HIT = 1;
+  MISS = 2;
+  INVALID_INPUT = 3;
+  TRACKING_UNAVAILABLE = 4;
+  STALE_INPUT = 5;
+  STATE_CONFLICT = 6;
+  TIMEOUT = 7;
+  OVERLOADED = 8;
+  INTERNAL_ERROR = 9;
+}
+enum CueKind { CUE_NONE = 0; CUE_HIT = 1; CUE_MISS = 2; CUE_FAULT = 3; }
+message Cue {
+  CueKind kind = 1;
+  uint64 cue_id = 2;
+  float intensity = 3;
+  uint32 duration_ms = 4;
+  bool electrical_eligible = 5;
+}
+message Decision {
+  Transaction transaction = 1;
+  uint64 current_sample_id = 2;
+  uint64 pose_frame_id = 3;
+  uint32 person_id = 4;
+  uint32 association_version = 5;
+  uint64 imu_capture_us = 6;
+  uint64 pose_capture_us = 7;
+  Outcome outcome = 8;
+  uint32 event_index = 9;
+  uint64 swing_id = 10;
+  Cue cue = 11;
+  // Full source clocks, historical sample IDs and uncertainty remain in the trace.
+}
+message StateUpdate {
+  bytes game_session_id = 1;
+  uint64 writer_epoch = 2;
+  uint64 batch_id = 3;
+  uint64 base_state_version = 4;
+  uint64 target_simulation_tick = 5;
+  reserved 6;
+  reserved "ball";
+  bytes tracking_session_id = 7;
+  repeated Decision decisions = 8;
+  MatchState match = 9;
+  repeated RuleEvent rule_events = 10;
+  // The entire match, ordered decisions and rule events commit atomically.
+}
+enum CommitStatus { COMMIT_UNSPECIFIED = 0; ACCEPTED = 1; CONFLICT = 2; INVALID = 3; WRONG_SESSION = 4; WRONG_WRITER = 5; UNKNOWN_BATCH = 6; }
+message StateCommitResult {
+  bytes game_session_id = 1;
+  uint64 writer_epoch = 2;
+  uint64 batch_id = 3;
+  CommitStatus status = 4;
+  uint64 state_version = 5;
+  uint64 simulation_tick = 6;
+  string reason = 7;
+}
+message FeedbackResult {
+  Transaction transaction = 1;
+  Outcome outcome = 2;
+  bool committed = 3;
+  bytes game_session_id = 4;
+  uint64 writer_epoch = 5;
+  uint64 batch_id = 6;
+  uint32 event_index = 7;
+  uint64 state_version = 8;
+  uint64 simulation_tick = 9;
+  Cue cue = 10;
+  string reason = 11;
+}
+message StatePublication {
+  Snapshot snapshot = 1;
+  uint64 writer_epoch = 2;
+  uint64 batch_id = 3;
+  repeated Decision decisions = 4;
+  repeated RuleEvent rule_events = 5;
+}
+
+// v0.3 full-match contract. All collections have static codec bounds.
+// Slots 1/2 are team A; slots 3/4 are team B, independent of court ends.
+enum Team { TEAM_NONE = 0; TEAM_A = 1; TEAM_B = 2; }
+enum MatchPhase { MATCH_UNSPECIFIED = 0; MATCH_READY = 1; MATCH_PLAYING = 2; MATCH_PAUSED = 3; MATCH_FINISHED = 4; }
+enum MovementMode { MOVEMENT_UNSPECIFIED = 0; HOLDING = 1; SERVING = 2; RECEIVING = 3; COVERING = 4; INTERCEPTING = 5; }
+enum ServePhase { SERVE_UNSPECIFIED = 0; SERVE_READY = 1; SERVE_LIFT = 2; SERVE_TOSS = 3; SERVE_CONTACT = 4; SERVE_IN_FLIGHT = 5; SERVE_RALLY = 6; SERVE_FAULT = 7; SERVE_LET = 8; SERVE_INTERRUPTED = 9; }
+enum ServiceSide { SERVICE_UNSPECIFIED = 0; DEUCE_SIDE = 1; AD_SIDE = 2; }
+enum PointScore { LOVE = 0; FIFTEEN = 1; THIRTY = 2; FORTY = 3; ADVANTAGE = 4; }
+message PlayerBinding {
+  uint32 player_slot = 1;
+  uint32 controller_id = 2;
+  bytes controller_session_id = 3;
+  bytes tracking_session_id = 4;
+  uint32 person_id = 5;
+  uint32 avatar_id = 6;
+  uint32 association_version = 7;
+  uint32 calibration_id = 8;
+  bool right_hand = 9;
+  uint32 physical_station_id = 10;
+}
+message MatchRules {
+  uint32 sets_to_win = 1;
+  uint32 games_to_win_set = 2;
+  uint32 minimum_game_lead = 3;
+  uint32 tiebreak_at_games = 4;
+  uint32 tiebreak_points_to_win = 5;
+  uint32 tiebreak_minimum_lead = 6;
+  bool final_set_tiebreak = 7;
+  bytes tuning_sha256 = 8;
+  // Hash identifies immutable calibration/movement/gesture parameters.
+}
+message MatchConfiguration {
+  uint32 roster_revision = 1;
+  uint32 rules_revision = 2;
+  repeated PlayerBinding players = 3;
+  MatchRules rules = 4;
+}
+message MatchSetup {
+  uint64 command_id = 1;
+  bytes game_session_id = 2;
+  MatchConfiguration configuration = 3;
+  bytes configuration_sha256 = 4;
+  bool response = 5;
+  bool accepted = 6;
+  string reason = 7;
+  uint64 writer_epoch = 8;
+  // SHA-256 over deterministic MatchConfiguration encoding; see protocol.md.
+}
+message AvatarState {
+  uint32 player_slot = 1;
+  Vector3 position_m = 2;
+  Vector3 velocity_m_s = 3;
+  float heading_rad = 4;
+  Vector3 target_m = 5;
+  MovementMode movement = 6;
+  uint32 coverage_owner_slot = 7;
+}
+message ServeState {
+  ServePhase phase = 1;
+  uint32 server_slot = 2;
+  uint32 receiver_slot = 3;
+  ServiceSide side = 4;
+  uint32 attempt = 5;
+  bool stroke_attempted = 6;
+  bool net_touched = 7;
+  uint64 toss_id = 8;
+  repeated uint32 service_order = 9;
+  repeated uint32 receiving_order = 10;
+  uint32 service_turn_index = 11;
+  uint32 tiebreak_first_server_slot = 12;
+  // Receiving order: A deuce, A ad, B deuce, B ad. Orders are set-scoped.
+}
+message RallyState {
+  uint64 rally_id = 1;
+  uint32 last_hitter_slot = 2;
+  Team last_bounce_team = 3;
+  uint32 bounce_count = 4;
+  bool net_touched = 5;
+  bool service_return_pending = 6;
+  uint32 contact_slot_mask = 7;
+  uint64 contact_id = 8;
+  uint64 bounce_id = 9;
+  Team point_winner = 10;
+}
+message CompletedSet {
+  uint32 games_a = 1;
+  uint32 games_b = 2;
+  bool had_tiebreak = 3;
+  uint64 tiebreak_points_a = 4;
+  uint64 tiebreak_points_b = 5;
+}
+message ScoreState {
+  PointScore points_a = 1;
+  PointScore points_b = 2;
+  uint32 games_a = 3;
+  uint32 games_b = 4;
+  uint32 sets_a = 5;
+  uint32 sets_b = 6;
+  bool tiebreak = 7;
+  uint64 tiebreak_points_a = 8;
+  uint64 tiebreak_points_b = 9;
+  repeated CompletedSet completed_sets = 10;
+}
+message MatchState {
+  Ball ball = 1;
+  uint32 roster_revision = 2;
+  uint32 rules_revision = 3;
+  bytes configuration_sha256 = 4;
+  repeated AvatarState avatars = 5;
+  ServeState serve = 6;
+  RallyState rally = 7;
+  ScoreState score = 8;
+  bool team_a_near_end = 9;
+  MatchPhase phase = 10;
+  Team winner = 11;
+  uint64 point_id = 12;
+  uint64 state_time_pi_us = 13;
+  bytes pi_reference_session_id = 14;
+  uint32 pi_reference_clock_id = 15;
+}
+enum RuleEventKind {
+  RULE_UNSPECIFIED = 0;
+  TOSS_STARTED = 1;
+  TOSS_CANCELLED = 2;
+  SERVE_ATTEMPT = 3;
+  LEGAL_CONTACT = 4;
+  BALL_BOUNCE = 5;
+  BALL_OUT = 6;
+  SERVE_FAULT_EVENT = 7;
+  SERVE_LET_EVENT = 8;
+  POINT_AWARDED = 9;
+  GAME_AWARDED = 10;
+  SET_AWARDED = 11;
+  MATCH_AWARDED = 12;
+  ENDS_CHANGED = 13;
+  TECHNICAL_PAUSE = 14;
+  PLAY_RESUMED = 15;
+}
+message RuleEvent {
+  uint32 event_index = 1;
+  RuleEventKind kind = 2;
+  uint64 point_id = 3;
+  uint32 player_slot = 4;
+  Team team = 5;
+  bool has_cause = 6;
+  uint32 cause_decision_index = 7;
+  uint64 simulation_tick = 8;
+  uint32 serve_attempt = 9;
+  // Indices 8..23, ordered independently of Decision indices 0..7.
+  // Periodic events have has_cause=false and never invent a transaction.
+}
+
+// Control plane: same envelope, four-byte big-endian length framing on TCP.
+message Hello {
+  string role = 1;
+  bytes profile_sha256 = 2;
+  bytes schema_sha256 = 3;
+  uint32 receive_udp_port = 4;
+}
+message HelloResult {
+  bool accepted = 1;
+  string reason = 2;
+  bytes game_session_id = 3;
+  uint64 writer_epoch = 4;
+}
+message Association {
+  Transaction controller = 1;
+  bytes tracking_session_id = 2;
+  uint32 person_id = 3;
+  uint32 association_version = 4;
+  uint32 calibration_id = 5;
+  uint32 player_slot = 6;
+  bool right_hand = 7;
+  uint64 command_id = 8;
+  bool response = 9;
+  bool accepted = 10;
+  string reason = 11;
+}
+message ClockExchange {
+  uint64 exchange_id = 1;
+  uint64 source_send_us = 2;
+  uint64 receiver_receive_us = 3;
+  uint64 receiver_send_us = 4;
+  bool response = 5;
+  // The initiator records the fourth timestamp locally on full response receipt.
+}
+message ControlCommand {
+  uint64 command_id = 1;
+  string operation = 2;
+  bytes game_session_id = 3;
+  uint64 writer_epoch = 4;
+  uint64 batch_id = 5;
+  bytes configuration_json_utf8 = 6;
+  bool response = 7;
+  bool accepted = 8;
+  string reason = 9;
+}

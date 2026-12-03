@@ -2,6 +2,8 @@
 
 [Repository home](../README.md) · [S0 review and S1 handoff](s0-contract-review.md) · [Local workflow](workflow.md) · [Central status](https://github.com/motion-tennis/documentation/blob/main/docs/project-status.md)
 
+> **Historical v0.3 baseline.** Under [ADR 0014](https://github.com/motion-tennis/documentation/blob/main/docs/adr/0014-unity-ball-authority-and-pi-racket-input.md) (user decision 2026-12-02) Unity owns ball motion and contact, so this Pi-side ball/query/commit core is kept as a reproducible baseline, not as the current S1 path. The current slice is in `s1-racket-input.md`.
+
 ## Task record
 
 | Field | Value |

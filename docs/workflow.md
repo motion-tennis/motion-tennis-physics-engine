@@ -15,7 +15,7 @@ Read the central status to find the active stage. This local table explains the 
 | S6 — Reproducible demonstrator | Stabilize verified deployment, startup, recovery and evidence capture on the declared Pi | Fresh-setup reproduction, pinned versions/configuration, commands and complete run bundle | Unrequested physics features or unproven real-time guarantees |
 | S7 — Deferred true 3D/alternatives | Perform only an explicitly authorized research/migration slice | New scope, contract impact and evidence plan | Automatic progression from S6; unapproved depth/sensor/transport/hardware changes |
 
-S0 reviews and verifies the v0.3 full-match contract before dependent runtime slices. S1 deliberately uses fakes and a minimal deterministic core; it does not promise the final fusion model, avatar planner or tennis rule engine. The real Pi is assessed in S2 without conflating hardware feasibility with S4 playability.
+The table predates ADR 0014 and is wording only; the central status owns the active stage and any rows for the successor design. Since 2026-12-02 S1 continues on the successor path: remaining S1 trace work targets `racket_input` / `input_result` / feedback with fake adapters, not the v0.3 query/commit path. The v0.3 batch core and its evidence stay as a historical baseline. Avatar movement, scoring and match ownership are open; rows mentioning them or the Pi-owned ball query/commit are not current scope until reconciled centrally. The real Pi is assessed separately from playability.
 
 ## Task boundaries and coordination
 
@@ -29,4 +29,4 @@ At handoff, list changed files, exact checks/results, evidence locations, depend
 
 ## Verification boundary
 
-The README lists the checks that exist now. Add real build/run/test commands alongside later source. Separate deterministic fixture correctness, measured Pi compute time, real query/commit service, camera freshness and complete controller latency. Preserve every started transaction and failure in denominators; low latency on rejected inputs does not prove useful gameplay. A scheduler tick or PREEMPT_RT configuration alone cannot establish a complete wireless/Windows timing guarantee.
+The README lists the checks that exist now. Add real build/run/test commands alongside later source. Separate deterministic fixture correctness, measured Pi compute time, real Unity result path, camera freshness and complete controller latency. Preserve every started transaction and failure in denominators; low latency on rejected inputs does not prove useful gameplay. A scheduler tick or PREEMPT_RT configuration alone cannot establish a complete wireless/Windows timing guarantee.
