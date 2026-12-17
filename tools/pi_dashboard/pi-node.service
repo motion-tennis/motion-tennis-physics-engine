@@ -1,0 +1,20 @@
+# systemd unit for pi_node, started and stopped from the dashboard (Setup tab).
+# Not enabled at boot on purpose: start it from the dashboard or with
+#   sudo systemctl start pi-node
+# Arguments: ~/.config/motion/pi_node.env (PI_NODE_ARGS="..."), written by the
+# dashboard from validated fields. Install: see tools/pi_dashboard/README.md.
+[Unit]
+Description=Motion tennis pi_node (controller <-> Unity relay)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=user
+WorkingDirectory=/home/user/motion-tennis-physics-engine
+EnvironmentFile=-/home/user/.config/motion/pi_node.env
+ExecStart=/home/user/motion-tennis-physics-engine/tools/pi_dashboard/pi_node_service.sh
+# Stop like Ctrl+C: pi_node answers open samples with TIMEOUT and prints its summary.
+KillSignal=SIGINT
+TimeoutStopSec=5
+Restart=no

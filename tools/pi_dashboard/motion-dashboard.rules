@@ -1,0 +1,17 @@
+// polkit rule: lets the dashboard (running as "user") start, stop and restart
+// exactly pi-node.service and the three simulator units, nothing else.
+// Install: sudo cp tools/pi_dashboard/motion-dashboard.rules \
+//            /etc/polkit-1/rules.d/50-motion-dashboard.rules
+polkit.addRule(function (action, subject) {
+  if (action.id !== "org.freedesktop.systemd1.manage-units" || subject.user !== "user") {
+    return polkit.Result.NOT_HANDLED;
+  }
+  var unit = action.lookup("unit");
+  var verb = action.lookup("verb");
+  var units = ["pi-node.service", "motion-sim@fake_unity.service",
+               "motion-sim@fake_controller.service", "motion-sim@fake_camera.service"];
+  if (units.indexOf(unit) >= 0 && (verb === "start" || verb === "stop" || verb === "restart")) {
+    return polkit.Result.YES;
+  }
+  return polkit.Result.NOT_HANDLED;
+});
