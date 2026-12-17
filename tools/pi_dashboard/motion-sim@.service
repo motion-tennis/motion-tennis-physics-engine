@@ -1,0 +1,17 @@
+# systemd template for the simulators on the Pi (dashboard "Run demo"):
+#   motion-sim@fake_unity, motion-sim@fake_controller, motion-sim@fake_camera
+# Arguments: ~/.config/motion/sim-<name>.env (SIM_ARGS="..."), written by the
+# dashboard from validated fields. Not enabled at boot.
+[Unit]
+Description=Motion tennis simulator %i (demo, not real devices)
+
+[Service]
+Type=simple
+User=user
+WorkingDirectory=/home/user/motion-tennis-physics-engine
+EnvironmentFile=/home/user/.config/motion/sim-%i.env
+ExecStart=/home/user/sim-venv/bin/python -u tools/%i.py $SIM_ARGS
+Nice=5
+KillSignal=SIGINT
+TimeoutStopSec=5
+Restart=no

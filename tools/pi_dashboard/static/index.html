@@ -1,0 +1,1980 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pi Link Monitor - motion tennis</title>
+<!-- SPDX-License-Identifier: MIT. Self-contained: no external resources. -->
+<script>
+// apply the stored theme before the first paint (light is the default)
+try { if (localStorage.getItem("pidash.theme") === "dark") document.documentElement.dataset.theme = "dark"; } catch (e) { /* storage blocked */ }
+</script>
+<style>
+/* Theme: every colour of the page, the canvas and the charts comes from these properties.
+   Colours that JS draws with must stay 6-digit hex. */
+:root {
+  color-scheme: light;
+  --bg: #f3f5f9; --bg-grad: none; --panel: #ffffff; --panel2: #f7f9fc; --line: #d9e0ea; --line2: #e9eef4;
+  --text: #0f172a; --dim: #475569; --faint: #5b6b82; --hover: rgba(15, 23, 42, 0.06); --shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 2px 10px rgba(15, 23, 42, 0.04);
+  --cin: #0891b2; --ri: #4f46e5; --res: #c026d3; --fb: #059669; --st: #a16207; --cam: #ea580c;
+  --good: #15803d; --warn: #b45309; --bad: #dc2626; --info: #2563eb; --none: #94a3b8; --hit: #a16207; --miss: #7c3aed;
+  --pi: #7c3aed; --total: #334155; --fuse: #0284c7; --outproc: #65a30d;
+  --on-accent: #ffffff; --lamp-bg: #e8edf3; --lamp-off: #cfd8e3; --code-fg: #92400e; --code-bg: #fef3c7; --tip-bg: #ffffff; --pop-bg: #ffffff;
+  --canvas-bg: #fbfcfe; --cvnode: #ffffff; --cvlabel: #ffffff; --cvgrid: #e3e9f1; --glowalpha: 0;
+  --mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: Inter, "Segoe UI", system-ui, Roboto, Helvetica, Arial, sans-serif;
+  --chrome: 96px;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a0f1d; --bg-grad: radial-gradient(1200px 700px at 20% -20%, rgba(56, 189, 248, 0.07), transparent 60%); --panel: #111a2d; --panel2: #0d1526; --line: #263349; --line2: #1a2438;
+  --text: #e6ecf7; --dim: #a3b0c8; --faint: #8592ad; --hover: rgba(148, 163, 184, 0.14); --shadow: none;
+  --cin: #22d3ee; --ri: #818cf8; --res: #e879f9; --fb: #34d399; --st: #fbbf24; --cam: #fb923c;
+  --good: #34d399; --warn: #fbbf24; --bad: #f87171; --info: #60a5fa; --none: #64748b; --hit: #fde68a; --miss: #c084fc;
+  --pi: #a78bfa; --total: #e2e8f0; --fuse: #38bdf8; --outproc: #a3e635;
+  --on-accent: #07101f; --lamp-bg: #05080f; --lamp-off: #1f2937; --code-fg: #fde68a; --code-bg: #2a2616; --tip-bg: #1a253f; --pop-bg: #131d33;
+  --canvas-bg: #0b1222; --cvnode: #0b1222; --cvlabel: #090e1b; --cvgrid: #16213a; --glowalpha: 1;
+}
+@media (min-width: 1700px) { html { font-size: 16px; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { font-size: 14px; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); }
+body { background: var(--bg-grad), var(--bg); min-height: 100vh; overflow-x: hidden; }
+.tint-good { background: color-mix(in srgb, var(--good) 12%, transparent); } .tint-warn { background: color-mix(in srgb, var(--warn) 12%, transparent); } .tint-bad { background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.mono { font-family: var(--mono); }
+button { font: 600 0.93rem var(--sans); color: var(--text); background: var(--panel); border: 1px solid var(--line); padding: 0.4rem 0.8rem; border-radius: 8px; cursor: pointer; }
+button:hover { background: var(--hover); }
+button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+/* ---------------------------------------------------------------- header */
+#top { position: sticky; top: 0; z-index: 30; background: color-mix(in srgb, var(--panel) 94%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.hdr { display: flex; align-items: center; gap: 0.75rem; padding: 0.55rem 1rem; min-width: 0; }
+.brand { font-weight: 800; letter-spacing: 0.06em; white-space: nowrap; font-size: 1.05rem; }
+.brand span { color: var(--dim); font-weight: 500; margin-left: 0.4rem; letter-spacing: 0.02em; }
+.status-pill { background: var(--panel); display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.8rem; border-radius: 999px; border: 1px solid var(--line); min-width: 0; max-width: 46vw; font-weight: 600; }
+.status-pill .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip { background: var(--panel); display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.3rem 0.7rem; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; font-size: 0.93rem; color: var(--dim); }
+.spacer { flex: 1; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--none); flex: none; }
+.dot.good { background: var(--good); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); } .dot.info { background: var(--info); }
+nav.tabs { display: flex; gap: 0.25rem; padding: 0 1rem; overflow-x: auto; }
+nav.tabs a { color: var(--dim); text-decoration: none; padding: 0.55rem 0.9rem; border-bottom: 2px solid transparent; font-weight: 600; white-space: nowrap; display: inline-flex; gap: 0.4rem; align-items: center; }
+nav.tabs a:hover { color: var(--text); }
+nav.tabs a.on { color: var(--text); border-bottom-color: var(--info); }
+nav.tabs a .badge { font-size: 0.8rem; padding: 0 0.4rem; border-radius: 6px; background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); font-weight: 700; }
+nav.tabs a .badge.warn { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
+.pop { position: relative; }
+.popbox { display: none; position: absolute; right: 0; top: calc(100% + 6px); min-width: 300px; background: var(--pop-bg); border: 1px solid var(--line); border-radius: 10px; padding: 0.7rem 0.9rem; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18); z-index: 40; }
+.pop.open .popbox { display: block; }
+.menu a, .menu button { display: block; width: 100%; text-align: left; margin: 0.15rem 0; background: none; border: 0; color: var(--text); padding: 0.45rem 0.5rem; border-radius: 6px; text-decoration: none; font: 500 0.93rem var(--sans); cursor: pointer; }
+.menu a:hover, .menu button:hover { background: var(--hover); }
+.menu .danger { color: var(--bad); }
+.menu .sep { border-top: 1px solid var(--line); margin: 0.3rem 0; }
+/* ---------------------------------------------------------------- layout */
+main { padding: 0.85rem 1rem 1.2rem; max-width: 2000px; margin: 0 auto; }
+.view { display: none; }
+.view.on { display: block; }
+.panel { background: var(--panel); box-shadow: var(--shadow); border: 1px solid var(--line); border-radius: 12px; padding: 0.8rem 1rem; min-width: 0; position: relative; }
+.panel > h2, .ph { margin: 0 0 0.6rem; font-size: 1rem; font-weight: 700; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.ph h2 { margin: 0; font-size: 1rem; }
+.ph .spacer { flex: 1; }
+.sub { color: var(--faint); font-weight: 500; font-size: 0.9rem; }
+.grid2 { display: grid; gap: 0.85rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.stack { display: grid; gap: 0.85rem; }
+@media (max-width: 1100px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+.muted { color: var(--dim); } .faint { color: var(--faint); } .small { font-size: 0.88rem; }
+.good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); } .info { color: var(--info); }
+/* containers use the state classes for borders and lights only, not for their text */
+.kpi.good, .kpi.warn, .kpi.bad, .kpi.none, .card.good, .card.warn, .card.bad, .card.none, .ck.good, .ck.warn, .ck.bad, .ck.info, .banner.good, .banner.warn, .banner.bad, .light { color: var(--text); }
+/* ---------------------------------------------------------------- info tips */
+.i { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; padding: 0; border-radius: 50%; font: italic 700 11px Georgia, serif; color: var(--dim); background: var(--panel2); border: 1px solid var(--line); cursor: help; vertical-align: middle; flex: none; margin-left: 0.2rem; }
+.i:hover, .i.pinned { color: var(--on-accent); background: var(--info); border-color: var(--info); }
+#tip { position: fixed; z-index: 100; max-width: 360px; background: var(--tip-bg); color: var(--text); border: 1px solid color-mix(in srgb, var(--info) 45%, var(--line)); border-radius: 10px; padding: 0.6rem 0.75rem; font-size: 0.93rem; line-height: 1.45; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.2); pointer-events: none; display: none; }
+#tip b { color: var(--text); } #tip .tk { color: var(--faint); font-family: var(--mono); font-size: 0.85rem; }
+/* ---------------------------------------------------------------- overview */
+#v-overview.on { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 0.85rem; height: calc(100vh - var(--chrome) - 2.05rem); min-height: 560px; }
+.banner { display: flex; align-items: center; gap: 1rem; padding: 0.7rem 1rem; border-radius: 12px; border: 1px solid var(--line); border-left-width: 6px; background: var(--panel); box-shadow: var(--shadow); }
+.banner.good { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); border-left-color: var(--good); background: linear-gradient(90deg, color-mix(in srgb, var(--good) 10%, var(--panel)), var(--panel) 60%); }
+.banner.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); border-left-color: var(--warn); background: linear-gradient(90deg, color-mix(in srgb, var(--warn) 10%, var(--panel)), var(--panel) 60%); }
+.banner.bad { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); border-left-color: var(--bad); background: linear-gradient(90deg, color-mix(in srgb, var(--bad) 9%, var(--panel)), var(--panel) 60%); }
+.light { display: flex; gap: 5px; padding: 6px 8px; background: var(--lamp-bg); border-radius: 999px; border: 1px solid var(--line); flex: none; }
+.light i { width: 16px; height: 16px; border-radius: 50%; background: var(--lamp-off); display: block; font: normal 700 11px/16px var(--sans); text-align: center; color: var(--on-accent); }
+.light.bad i:nth-child(1) { background: var(--bad); } .light.bad i:nth-child(1)::after { content: "\2715"; }
+.light.warn i:nth-child(2) { background: var(--warn); } .light.warn i:nth-child(2)::after { content: "!"; }
+.light.good i:nth-child(3) { background: var(--good); } .light.good i:nth-child(3)::after { content: "\2713"; }
+.banner .bt { font-size: 1.3rem; font-weight: 700; }
+.banner .bs { color: var(--dim); font-size: 0.93rem; margin-top: 0.1rem; }
+.ov-main { display: grid; gap: 0.85rem; grid-template-columns: minmax(0, 1fr) minmax(300px, 30%); min-height: 0; }
+.flowpanel { display: flex; flex-direction: column; min-height: 0; }
+#flowWrap { position: relative; flex: 1; min-height: 220px; border-radius: 10px; overflow: hidden; background: var(--canvas-bg); border: 1px solid var(--line2); }
+#flow { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; margin-top: 0.55rem; font-size: 0.88rem; color: var(--dim); align-items: center; }
+.legend .sw { display: inline-block; width: 16px; height: 3px; border-radius: 2px; margin-right: 0.35rem; vertical-align: middle; }
+.legend .lg { display: inline-flex; align-items: center; white-space: nowrap; }
+.legend .legs { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; color: var(--faint); }
+.seg { background: var(--panel); display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: transparent; color: var(--dim); padding: 0.3rem 0.7rem; font-weight: 600; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button.on { background: color-mix(in srgb, var(--info) 14%, var(--panel)); color: var(--text); box-shadow: inset 0 -2px 0 var(--info); }
+.checkpanel { overflow: auto; min-height: 0; }
+#checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+.ck { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0.6rem; padding: 0.45rem 0.55rem; border-radius: 8px; align-items: start; }
+.ck .lt { width: 18px; height: 18px; border-radius: 50%; margin-top: 0.05rem; background: var(--none); color: var(--on-accent); font: 700 11px/18px var(--sans); text-align: center; }
+.ck.good .lt { background: var(--good); } .ck.good .lt::after { content: "\2713"; }
+.ck.warn .lt { background: var(--warn); } .ck.warn .lt::after { content: "!"; }
+.ck.bad .lt { background: var(--bad); } .ck.bad .lt::after { content: "\2715"; }
+.ck.info .lt { background: transparent; border: 2px solid var(--info); color: var(--info); line-height: 14px; font-style: italic; font-family: Georgia, serif; } .ck.info .lt::after { content: "i"; }
+.ck.bad { background: color-mix(in srgb, var(--bad) 8%, transparent); } .ck.warn { background: color-mix(in srgb, var(--warn) 8%, transparent); }
+.ck .ct { font-weight: 600; }
+.ck.good .ct { font-weight: 500; }
+.ck .ch { color: var(--dim); font-size: 0.9rem; margin-top: 0.12rem; }
+.ck .ch code, .code { font-family: var(--mono); font-size: 0.88rem; color: var(--code-fg); background: var(--code-bg); padding: 0 0.3rem; border-radius: 4px; overflow-wrap: anywhere; }
+.kpis { display: grid; gap: 0.85rem; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.kpi { background: var(--panel); box-shadow: var(--shadow); border: 1px solid var(--line); border-left: 4px solid var(--none); border-radius: 12px; padding: 0.65rem 0.9rem; min-width: 0; }
+.kpi.good { border-left-color: var(--good); } .kpi.warn { border-left-color: var(--warn); } .kpi.bad { border-left-color: var(--bad); }
+.kpi .k { color: var(--dim); font-weight: 600; display: flex; align-items: center; gap: 0.3rem; }
+.kpi .v { font-size: 1.9rem; font-weight: 700; line-height: 1.15; margin-top: 0.15rem; white-space: nowrap; }
+.kpi .v small { font-size: 0.93rem; color: var(--dim); font-weight: 500; }
+.kpi .s { color: var(--dim); font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi .tag { font-size: 0.85rem; font-weight: 700; }
+.kpi .tag::before { margin-right: 0.3rem; } .kpi .tag.good::before { content: "\2713"; } .kpi .tag.warn::before { content: "!"; } .kpi .tag.bad::before { content: "\2715"; }
+@media (max-width: 1000px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ov-main { grid-template-columns: minmax(0, 1fr); } #v-overview.on { height: auto; } #flowWrap { min-height: 380px; } }
+/* ---------------------------------------------------------------- timing */
+.toolbar { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: center; margin-bottom: 0.85rem; }
+.toolbar .lbl { color: var(--dim); font-size: 0.9rem; }
+details.explain { background: color-mix(in srgb, var(--info) 5%, var(--panel)); border: 1px solid color-mix(in srgb, var(--info) 30%, var(--line)); border-radius: 12px; margin-bottom: 0.85rem; }
+details.explain > summary { cursor: pointer; padding: 0.6rem 1rem; font-weight: 700; color: var(--info); list-style-position: inside; }
+details.explain .body { padding: 0 1rem 0.9rem; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 0.5rem 2rem; line-height: 1.5; }
+details.explain p { margin: 0.35rem 0; }
+@media (max-width: 1100px) { details.explain .body { grid-template-columns: minmax(0, 1fr); } }
+.pctdemo { position: relative; height: 122px; margin: 0.3rem 0; }
+.pctdemo svg { position: absolute; left: 0; right: 0; top: 18px; width: 100%; height: 70px; }
+.pctdemo .pl { position: absolute; font-size: 0.85rem; color: var(--dim); white-space: nowrap; }
+.pctdemo .pl b { color: var(--text); }
+.bud { position: relative; }
+.brow { display: grid; grid-template-columns: minmax(130px, 11rem) minmax(0, 1fr) 5rem; column-gap: 0.7rem; align-items: center; min-height: 1.75rem; }
+.bud .bl { color: var(--dim); font-size: 0.93rem; white-space: nowrap; display: flex; align-items: center; }
+.bud .bl small { color: var(--faint); font-family: var(--mono); font-size: 0.8rem; margin-left: 0.3rem; }
+.bud .bv { text-align: right; font-family: var(--mono); font-weight: 700; white-space: nowrap; }
+.bud .trk { height: 16px; border-radius: 4px; position: relative; background: var(--line2); overflow: hidden; }
+.bud .bar { position: absolute; left: 0; top: 2px; bottom: 2px; border-radius: 3px; transition: width 0.5s ease; }
+.bud .overlay { position: absolute; top: 0; bottom: 0; left: calc(max(130px, 11rem) + 0.7rem); right: calc(5rem + 0.7rem); pointer-events: none; }
+.bud .mk { position: absolute; top: 1.6rem; bottom: 1.5rem; width: 0; border-left: 2px dashed; }
+.bud .ml { position: absolute; top: 0.1rem; font-size: 0.85rem; font-weight: 600; white-space: nowrap; }
+.bud .ml.left { transform: translateX(calc(-100% - 6px)); } .bud .ml.right { transform: translateX(6px); }
+.bud .zone { position: absolute; top: 1.6rem; bottom: 1.5rem; }
+.bud .axis { position: relative; height: 1.3rem; font-size: 0.8rem; color: var(--faint); font-family: var(--mono); }
+.bud .axis span { position: absolute; top: 0.2rem; transform: translateX(-50%); }
+.stackbar { display: flex; height: 26px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); margin: 0.3rem 0 0.5rem; }
+.stackbar div { display: flex; align-items: center; justify-content: center; font: 600 0.85rem var(--mono); color: var(--on-accent); white-space: nowrap; overflow: hidden; min-width: 2px; transition: flex-grow 0.5s ease; }
+.stacklg { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 0.25rem 0.7rem; align-items: center; font-size: 0.93rem; }
+.stacklg .sw { width: 12px; height: 12px; border-radius: 3px; }
+.stacklg .v { font-family: var(--mono); text-align: right; } .stacklg .p { color: var(--faint); font-family: var(--mono); text-align: right; min-width: 3.5rem; }
+.h3 { font-weight: 700; margin: 0.9rem 0 0.35rem; display: flex; align-items: center; gap: 0.3rem; }
+.h3:first-child { margin-top: 0; }
+.tablewrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 0.93rem; }
+th { text-align: right; color: var(--dim); font-weight: 600; padding: 0.4rem 0.55rem; border-bottom: 1px solid var(--line); vertical-align: bottom; line-height: 1.25; }
+th small { display: block; font-family: var(--mono); color: var(--faint); font-weight: 500; font-size: 0.8rem; }
+td { text-align: right; padding: 0.35rem 0.55rem; border-bottom: 1px solid var(--line2); white-space: nowrap; font-family: var(--mono); }
+th:first-child, td:first-child { text-align: left; font-family: var(--sans); }
+td.l, th.l { text-align: left; }
+td.wrap { white-space: normal; }
+tr.sub td { color: var(--dim); font-size: 0.88rem; } tr.sub td:first-child { padding-left: 1.6rem; }
+tr.sep td { color: var(--faint); font-family: var(--sans); font-weight: 700; padding-top: 0.8rem; border-bottom: 1px solid var(--line); }
+td.warn { color: var(--warn); font-weight: 600; } td.bad { color: var(--bad); font-weight: 700; } td.good { color: var(--good); }
+/* shape markers next to colour: triangle = over the Pi timeout, open triangle = close to it */
+td.lat.bad::before, .bv.bad::before { content: "\25B2"; font-size: 0.7em; margin-right: 0.3em; vertical-align: 0.1em; }
+td.lat.warn::before, .bv.warn::before { content: "\25B3"; font-size: 0.7em; margin-right: 0.3em; vertical-align: 0.1em; }
+.swd { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 0.45rem; vertical-align: baseline; }
+.hists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem; }
+.hist { background: var(--panel2); border: 1px solid var(--line2); border-radius: 10px; padding: 0.5rem 0.7rem; }
+.hist .ht { font-weight: 600; display: flex; align-items: center; gap: 0.3rem; font-size: 0.93rem; }
+.hist canvas, .chart canvas { width: 100%; display: block; }
+.hist canvas { height: 120px; }
+.chart canvas { height: 260px; }
+.keyline { display: flex; flex-wrap: wrap; gap: 0.3rem 1.1rem; color: var(--dim); font-size: 0.88rem; margin-top: 0.4rem; align-items: center; }
+.keyline .ln { display: inline-block; width: 18px; border-top: 2px solid; vertical-align: middle; margin-right: 0.35rem; }
+/* ---------------------------------------------------------------- devices */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 0.85rem; }
+.card { background: var(--panel); box-shadow: var(--shadow); border: 1px solid var(--line); border-top: 3px solid var(--none); border-radius: 12px; padding: 0.7rem 0.9rem; min-width: 0; }
+.card.good { border-top-color: var(--good); } .card.warn { border-top-color: var(--warn); } .card.bad { border-top-color: var(--bad); }
+.card h3 { margin: 0 0 0.4rem; font-size: 1.05rem; display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.stb { font-size: 0.82rem; font-weight: 700; padding: 0.1rem 0.5rem; border-radius: 6px; white-space: nowrap; }
+.stb.good { background: color-mix(in srgb, var(--good) 13%, transparent); } .stb.warn { background: color-mix(in srgb, var(--warn) 13%, transparent); } .stb.bad { background: color-mix(in srgb, var(--bad) 13%, transparent); } .stb.none { background: var(--line2); color: var(--dim); }
+.kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.18rem 0.8rem; font-size: 0.93rem; }
+.kv .k { color: var(--dim); display: flex; align-items: center; gap: 0.15rem; min-width: 0; white-space: nowrap; }
+.kv .v { text-align: right; font-family: var(--mono); font-size: 0.88rem; white-space: nowrap; }
+.kv .v.wrap { white-space: normal; text-align: left; overflow-wrap: anywhere; }
+#sysBox .v { white-space: normal; overflow-wrap: anywhere; }
+.mini { margin-top: 0.3rem; font-size: 0.88rem; }
+.mini th, .mini td { padding: 0.2rem 0.4rem; }
+.mini td:first-child { color: var(--dim); }
+.kv .grp { grid-column: 1 / -1; color: var(--faint) !important; font-weight: 700; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.08em; margin-top: 0.45rem; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.oc { font-size: 0.88rem; padding: 0.25rem 0.6rem; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); }
+.oc b { margin-left: 0.4rem; font-family: var(--mono); }
+.summaryline { font: 0.85rem var(--mono); background: var(--panel2); border: 1px solid var(--line2); border-radius: 8px; padding: 0.5rem 0.7rem; color: var(--text); overflow-wrap: anywhere; }
+details.more > summary { cursor: pointer; color: var(--dim); font-weight: 600; margin: 0.6rem 0 0.3rem; }
+.alist { display: grid; gap: 0.35rem; }
+/* ---------------------------------------------------------------- messages */
+#tail { height: calc(100vh - var(--chrome) - 13rem); min-height: 300px; overflow: auto; font: 0.85rem var(--mono); background: var(--panel2); border: 1px solid var(--line2); border-radius: 8px; }
+.tr { display: grid; grid-template-columns: 8.6rem 9.6rem 21rem minmax(0, 1fr); gap: 0.6rem; padding: 0.2rem 0.7rem; border-bottom: 1px solid var(--line2); white-space: nowrap; }
+.tr > span { overflow: hidden; text-overflow: ellipsis; }
+.tr:hover { background: var(--hover); }
+.tr .f { overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.tr .f em { color: var(--faint); font-style: normal; }
+.tr.lv2 { background: color-mix(in srgb, var(--bad) 7%, transparent); } .tr.lv3 { background: color-mix(in srgb, var(--hit) 9%, transparent); } .tr.lv1 { background: color-mix(in srgb, var(--warn) 6%, transparent); }
+.mt { font-weight: 700; }
+.tools { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.6rem; }
+input[type=text] { background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 0.4rem 0.6rem; font: 0.9rem var(--mono); min-width: 300px; }
+label.tg { font-size: 0.88rem; display: inline-flex; align-items: center; gap: 0.25rem; cursor: pointer; }
+/* ---------------------------------------------------------------- setup */
+.steps { margin: 0; padding-left: 1.3rem; display: grid; gap: 0.7rem; line-height: 1.5; }
+pre.cmd { margin: 0.3rem 0 0; font: 0.88rem var(--mono); background: var(--panel2); border: 1px solid var(--line2); border-radius: 8px; padding: 0.5rem 0.7rem; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+code.target { font: 700 0.93rem var(--mono); color: var(--code-fg); background: var(--code-bg); padding: 0.05rem 0.4rem; border-radius: 5px; }
+/* ---------------------------------------------------------------- process control */
+.ctl { display: grid; gap: 1.2rem; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+@media (max-width: 1100px) { .ctl { grid-template-columns: minmax(0, 1fr); } }
+.fl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.55rem 0.8rem; align-items: center; }
+.fl > label { color: var(--dim); font-weight: 600; }
+h3.h3 { font-size: 0.95rem; margin: 0.9rem 0 0.4rem; display: flex; align-items: center; gap: 0.4rem; }
+input.fi, select.fi { background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 7px; padding: 0.32rem 0.5rem; font: 0.93rem var(--mono); min-width: 0; }
+input.fi:focus, select.fi:focus { outline: 2px solid var(--info); outline-offset: 0; border-color: var(--info); }
+input.fi.err { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, var(--panel2)); }
+input.fi.ip { width: 11.5rem; } input.fi.n { width: 5.2rem; text-align: right; } input.fi.n2 { width: 4.2rem; text-align: right; }
+table.ft { width: auto; border-collapse: collapse; } table.ft th { text-align: left; color: var(--dim); font-weight: 600; font-size: 0.88rem; padding: 0.2rem 0.5rem 0.2rem 0; border: 0; } table.ft td { padding: 0.2rem 0.5rem 0.2rem 0; border: 0; text-align: left; }
+.rowbtn { padding: 0.25rem 0.55rem; font-weight: 500; color: var(--dim); }
+.bigbtns { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+.bigbtns button { padding: 0.55rem 1.15rem; font-size: 1rem; }
+button.primary { background: var(--good); border-color: var(--good); color: var(--on-accent); }
+button.primary:hover { background: color-mix(in srgb, var(--good) 82%, var(--text)); }
+button.stop { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
+button:disabled, button:disabled:hover { opacity: 0.45; cursor: not-allowed; background: var(--panel); color: var(--dim); border-color: var(--line); }
+.pstate { display: flex; align-items: flex-start; gap: 0.7rem; padding: 0.65rem 0.85rem; border-radius: 10px; border: 1px solid var(--line); border-left-width: 5px; margin-bottom: 0.7rem; color: var(--text); }
+.pstate .dot { margin-top: 0.45rem; }
+.pstate .big { font-size: 1.15rem; font-weight: 700; }
+.pstate.good { border-left-color: var(--good); background: color-mix(in srgb, var(--good) 7%, var(--panel)); }
+.pstate.bad { border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 7%, var(--panel)); }
+.pstate.warn { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, var(--panel)); }
+.pstate.info { border-left-color: var(--info); background: color-mix(in srgb, var(--info) 7%, var(--panel)); }
+.pstate.none { border-left-color: var(--none); background: var(--panel2); }
+pre.console { height: 16.5rem; overflow: auto; margin: 0; font: 0.8rem/1.4 var(--mono); background: var(--panel2); border: 1px solid var(--line2); border-radius: 8px; padding: 0.5rem 0.7rem; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.fmsg { margin-top: 0.55rem; font-weight: 600; font-size: 0.93rem; }
+.fmsg.bad { color: var(--bad); } .fmsg.bad::before { content: "\2715  "; }
+.fmsg.good { color: var(--good); } .fmsg.good::before { content: "\2713  "; }
+.fmsg.info { color: var(--info); }
+.fmsg.warn { color: var(--warn); } .fmsg.warn::before { content: "!  "; }
+.preview { margin-top: 0.8rem; font: 0.85rem var(--mono); color: var(--dim); background: var(--panel2); border: 1px dashed var(--line); border-radius: 8px; padding: 0.4rem 0.6rem; overflow-wrap: anywhere; }
+details.adv { margin-top: 0.8rem; } details.adv > summary { cursor: pointer; font-weight: 600; color: var(--dim); }
+details.adv .fl { margin-top: 0.5rem; }
+table.simtab { width: 100%; border-collapse: collapse; margin-top: 0.7rem; } table.simtab th { text-align: left; color: var(--dim); font-size: 0.88rem; font-weight: 600; }
+table.simtab td, table.simtab th { padding: 0.45rem 0.6rem 0.45rem 0; border-bottom: 1px solid var(--line2); text-align: left; vertical-align: middle; }
+table.simtab td { font-family: var(--sans); white-space: normal; } table.simtab td.opts { color: var(--dim); line-height: 2.1; } table.simtab td.nw { white-space: nowrap; text-align: right; }
+table.simtab td.opts input { margin: 0 0.15rem; }
+.simwhere { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.7rem; }
+.agentbox { margin-bottom: 0.7rem; padding: 0.55rem 0.75rem; border-radius: 8px; border: 1px solid var(--line); border-left-width: 5px; }
+.agentbox.good { border-left-color: var(--good); background: color-mix(in srgb, var(--good) 6%, var(--panel)); }
+.agentbox.bad { border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 6%, var(--panel)); }
+.agentbox pre.cmd { display: inline-block; margin: 0.35rem 0.4rem 0 0; vertical-align: middle; }
+pre.simout { margin: 0.3rem 0 0; font: 0.8rem/1.35 var(--mono); background: var(--panel2); border: 1px solid var(--line2); border-radius: 8px; padding: 0.45rem 0.65rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 10rem; overflow: auto; }
+.simtop { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+.simtop .small { max-width: 46rem; }
+.chip.sim { background: color-mix(in srgb, var(--hit) 14%, var(--panel)); color: var(--hit); border-color: color-mix(in srgb, var(--hit) 50%, var(--line)); font-weight: 800; letter-spacing: 0.06em; }
+.bact { display: flex; gap: 0.45rem; margin-left: auto; flex: none; align-items: center; }
+.bact button { padding: 0.4rem 0.85rem; }
+.warnbox { margin-top: 0.7rem; padding: 0.5rem 0.7rem; border-radius: 8px; background: color-mix(in srgb, var(--warn) 10%, var(--panel)); border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)); font-weight: 600; }
+.warnbox::before { content: "!  "; color: var(--warn); font-weight: 800; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="top">
+  <div class="hdr">
+    <div class="brand">Motion Tennis<span>Pi link monitor</span></div>
+    <div class="status-pill" id="hdrStatus"><span class="dot"></span><span class="t">Connecting ...</span></div>
+    <span class="spacer"></span>
+    <span class="chip sim" id="simChip" hidden title="Simulators are running (on the Pi or a laptop): the data is not from real devices">SIMULATION</span>
+    <span class="chip" id="nodeChip"><span class="dot"></span>pi_node ?</span>
+    <span class="chip" id="liveChip" title="Connection from this browser to the dashboard on the Pi"><span class="dot"></span>connecting</span>
+    <div class="pop" id="popSys"><button type="button" data-pop="popSys" aria-haspopup="true">System &#9662;</button><div class="popbox"><div class="kv" id="sysBox" style="min-width:340px;grid-template-columns:max-content minmax(0,1fr)"></div>
+      <div style="display:flex;align-items:center;gap:0.6rem;margin-top:0.7rem;padding-top:0.6rem;border-top:1px solid var(--line)"><span class="muted">Theme</span><span class="seg" id="themeSeg"><button type="button" data-theme-set="light">Light</button><button type="button" data-theme-set="dark">Dark</button></span></div></div></div>
+    <div class="pop" id="popMenu"><button type="button" data-pop="popMenu" aria-haspopup="true">Menu &#9662;</button>
+      <div class="popbox menu" style="min-width:240px">
+        <a href="/api/export.json" download>Export statistics (JSON)</a>
+        <a href="/api/export.csv" download>Export statistics (CSV)</a>
+        <div class="sep"></div>
+        <button type="button" class="danger" id="btnReset">Reset statistics ...</button>
+        <div class="small faint" style="padding:0.2rem 0.5rem">Reset clears counters and timing; known devices stay.</div>
+      </div>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs">
+    <a href="#overview" data-tab="overview">Overview</a>
+    <a href="#timing" data-tab="timing">Timing</a>
+    <a href="#devices" data-tab="devices">Devices &amp; links <span id="devBadge"></span></a>
+    <a href="#messages" data-tab="messages">Messages</a>
+    <a href="#setup" data-tab="setup">Setup</a>
+  </nav>
+</div>
+<div id="tip" role="tooltip"></div>
+<main>
+  <!-- ============================================================ OVERVIEW -->
+  <section class="view" id="v-overview">
+    <div class="banner" id="banner"><div class="light"><i></i><i></i><i></i></div><div><div class="bt">Connecting to the dashboard on the Pi ...</div><div class="bs"></div></div></div>
+    <div class="ov-main">
+      <section class="panel flowpanel">
+        <div class="ph"><h2>Live flow</h2><button type="button" class="i" data-tip="flow">i</button>
+          <span class="spacer"></span>
+          <span class="sub">Effects</span>
+          <span class="seg" id="fxSeg"><button type="button" data-fx="calm">Calm</button><button type="button" data-fx="show">Show-off</button></span>
+          <button type="button" id="btnPause">Pause</button>
+        </div>
+        <div id="flowWrap"><canvas id="flow" aria-label="Live message flow between controllers, Pi, Unity and camera"></canvas></div>
+        <div class="legend">
+          <span class="lg"><i class="sw" style="background:var(--cin)"></i>controller_input<button type="button" class="i" data-tip="m_controller_input">i</button></span>
+          <span class="lg"><i class="sw" style="background:var(--fb)"></i>feedback_result<button type="button" class="i" data-tip="m_feedback_result">i</button></span>
+          <span class="lg"><i class="sw" style="background:var(--ri)"></i>racket_input<button type="button" class="i" data-tip="m_racket_input">i</button></span>
+          <span class="lg"><i class="sw" style="background:var(--res)"></i>input_result<button type="button" class="i" data-tip="m_input_result">i</button></span>
+          <span class="lg"><i class="sw" style="background:var(--cam)"></i>camera<button type="button" class="i" data-tip="m_camera">i</button></span>
+          <span class="legs">Timing legs:
+            <span class="lg">Pi in<button type="button" class="i" data-tip="pi_in">i</button></span>
+            <span class="lg">Unity round trip<button type="button" class="i" data-tip="unity_rtt">i</button></span>
+            <span class="lg">Pi out<button type="button" class="i" data-tip="pi_out">i</button></span>
+            <span class="lg">Round trip at the Pi (total)<button type="button" class="i" data-tip="total">i</button></span>
+          </span>
+        </div>
+      </section>
+      <section class="panel checkpanel">
+        <div class="ph"><h2>Checklist</h2><button type="button" class="i" data-tip="checklist">i</button></div>
+        <ul id="checklist"></ul>
+      </section>
+    </div>
+    <div class="kpis" id="kpis"></div>
+  </section>
+
+  <!-- ============================================================ TIMING -->
+  <section class="view" id="v-timing">
+    <div class="toolbar">
+      <span class="lbl">Show</span><span class="seg" id="scopeSeg"></span>
+      <span class="lbl">Time window</span><span class="seg" id="winSeg"><button type="button" data-w="recent">Last 10 s</button><button type="button" data-w="all">Since reset</button></span><button type="button" class="i" data-tip="window">i</button>
+    </div>
+    <details class="explain" id="explain">
+      <summary>How to read these numbers</summary>
+      <div class="body">
+        <div>
+          <p>Imagine the last 100 replies <b>sorted from fastest to slowest</b>:</p>
+          <div class="pctdemo" role="img" aria-label="100 sorted reply times with the 50th, 95th, 99th and last marked"><svg id="pctDemo" viewBox="0 0 400 80" preserveAspectRatio="none"></svg><div id="pctLbl"></div></div>
+          <p><b>Typical (median, p50)</b> is the 50th: half of the replies were faster. <b>95 of 100 faster (p95)</b> is the 95th. <b>99 of 100 faster (p99)</b> is the 99th: only 1 in 100 was slower. <b>Slowest (max)</b> is the last one.</p>
+        </div>
+        <div>
+          <p><b>Why "99 of 100" matters:</b> every controller sends 200 samples per second. If 1 in 100 is too slow, that is 2 late replies every second per controller, which a player can feel. So check the p99, not only the typical value.</p>
+          <p><b>The deadlines:</b> the Pi waits at most <span class="cfgT">40</span> ms for Unity, then it replies TIMEOUT. The ESP32 throws away replies older than <span class="cfgE">50</span> ms. The Wi-Fi trip to and from the controller comes on top of what is measured here, so the round trip at the Pi must stay clearly below <span class="cfgT">40</span> ms.</p>
+          <p><b>No clock sync:</b> the devices have separate clocks. All times here use one clock, the Pi's network card, so round trips (Pi to Unity and back) are exact. A one-way delay from a controller or the camera is only <i>relative</i>: it shows changes and queueing, not the absolute delay.</p>
+        </div>
+      </div>
+    </details>
+    <div class="grid2">
+      <section class="panel">
+        <div class="ph"><h2>Round trip at the Pi vs. the deadlines</h2><button type="button" class="i" data-tip="budget">i</button><span class="spacer"></span><span class="sub" id="budSub"></span></div>
+        <div id="budget"></div>
+        <div id="perCtrl"></div>
+      </section>
+      <section class="panel">
+        <div class="ph"><h2>Where the time goes</h2><button type="button" class="i" data-tip="where">i</button><span class="spacer"></span><span class="sub">typical (p50)</span></div>
+        <div id="where"></div>
+        <div class="h3">Inside the Pi<button type="button" class="i" data-tip="inside">i</button><span class="sub">&nbsp;typical (p50), 1 in 4 transactions</span></div>
+        <div id="inside"></div>
+      </section>
+    </div>
+    <section class="panel" style="margin-top:0.85rem">
+      <div class="ph"><h2>All timing legs</h2><span class="sub" id="legSub"></span><span class="spacer"></span><label class="tg"><input type="checkbox" id="moreCols"> show count, fastest and average</label></div>
+      <div class="tablewrap"><table id="legTable"></table></div>
+    </section>
+    <section class="panel" style="margin-top:0.85rem">
+      <div class="ph"><h2>How the times are spread</h2><button type="button" class="i" data-tip="hist">i</button><span class="sub">last 10 s, log scale</span></div>
+      <div class="hists" id="hists"></div>
+      <div class="keyline"><span><i class="ln" style="border-color:#e2e8f0"></i>typical (p50)</span><span><i class="ln" style="border-color:var(--warn)"></i>99 of 100 faster (p99)</span><span><i class="ln" style="border-color:var(--bad)"></i>Pi timeout</span><span>bar height = how many replies took that long</span></div>
+    </section>
+    <section class="panel" style="margin-top:0.85rem">
+      <div class="ph"><h2>Over the last 2 minutes</h2><button type="button" class="i" data-tip="series">i</button><span class="spacer"></span><span class="seg" id="seriesSeg"></span></div>
+      <div class="chart"><canvas id="series"></canvas></div>
+      <div class="keyline" id="seriesKey"></div>
+    </section>
+  </section>
+
+  <!-- ============================================================ DEVICES -->
+  <section class="view" id="v-devices">
+    <div class="cards" id="cards"></div>
+    <div class="grid2" style="margin-top:0.85rem">
+      <section class="panel">
+        <div class="ph"><h2>What happened since reset</h2><button type="button" class="i" data-tip="counters">i</button></div>
+        <div class="h3">Replies to the controllers<button type="button" class="i" data-tip="outcomes">i</button></div><div class="chips" id="outcomes"></div>
+        <div class="h3">Unity decisions<button type="button" class="i" data-tip="dispositions">i</button></div><div class="chips" id="disp"></div>
+        <div class="h3">Vibration cues<button type="button" class="i" data-tip="cues">i</button></div><div class="chips" id="cues"></div>
+        <details class="more"><summary>Same numbers as the pi_node console line</summary><div class="summaryline" id="summaryLine"></div></details>
+        <details class="more"><summary>Full accounting of every captured message</summary><div class="tablewrap"><table id="acct"></table></div></details>
+      </section>
+      <section class="panel">
+        <div class="ph"><h2>pi_node's own report (pi_status)</h2><button type="button" class="i" data-tip="pi_status">i</button></div>
+        <div id="piStatus"></div>
+        <details class="more"><summary>Compare with what the dashboard captured</summary><div class="small faint" style="margin-bottom:0.3rem">Difference between pi_status counters (since reset) and captured messages. Small differences are normal: pi_status is sent every 100 ms.</div><div class="tablewrap"><table id="recon"></table></div></details>
+      </section>
+    </div>
+    <section class="panel" style="margin-top:0.85rem">
+      <div class="ph"><h2>All checks from the Pi</h2><button type="button" class="i" data-tip="rawchecks">i</button></div>
+      <div class="alist" id="rawAlerts"></div>
+      <div id="icmpList"></div>
+    </section>
+  </section>
+
+  <!-- ============================================================ MESSAGES -->
+  <section class="view" id="v-messages">
+    <section class="panel">
+      <div class="ph"><h2>Live messages</h2><button type="button" class="i" data-tip="tail">i</button></div>
+      <div class="tools">
+        <button type="button" id="btnTail">Pause</button>
+        <input type="text" id="tailFilter" placeholder="filter, e.g.  c=2   TIMEOUT   HIT">
+        <span id="tailTypes"></span>
+        <span class="small faint" id="tailInfo"></span>
+      </div>
+      <div id="tail"></div>
+    </section>
+    <section class="panel" style="margin-top:0.85rem">
+      <div class="ph"><h2>Message catalog</h2><span class="sub">what is sent on each link</span></div>
+      <div class="tablewrap"><table id="catalog"></table></div>
+    </section>
+  </section>
+
+  <!-- ============================================================ SETUP -->
+  <section class="view" id="v-setup">
+    <section class="panel" id="ctlPanel">
+      <div class="ph"><h2>Pi program (pi_node)</h2><button type="button" class="i" data-tip="ctl_pi">i</button><span class="sub">configure, start and stop pi_node on this Pi</span></div>
+      <div class="ctl">
+        <form id="piForm" autocomplete="off" onsubmit="return false">
+          <div class="fl">
+            <label for="fUnity">Unity laptop IP</label>
+            <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap"><input class="fi ip" id="fUnity" type="text" inputmode="decimal" placeholder="e.g. 10.24.99.20" spellcheck="false"><button type="button" id="btnLoop">Use 127.0.0.1 (Unity simulator on the Pi)</button></div>
+            <span></span><div class="small muted" id="fUnityHint"></div>
+          </div>
+          <h3 class="h3">Controllers <button type="button" class="i" data-tip="ctl_ctrl">i</button></h3>
+          <table class="ft"><thead><tr><th>ID</th><th>Player slot</th><th>Camera person</th><th>Hand</th><th></th></tr></thead><tbody id="fCtrls"></tbody></table>
+          <button type="button" id="btnAddCtrl" style="margin-top:0.4rem">+ Add controller</button>
+          <details class="adv" id="fAdv"><summary>Advanced</summary>
+            <div class="fl">
+              <label for="fTimeout">Pi timeout</label><div><input class="fi n" id="fTimeout" type="number" min="1" max="1000" step="1"> ms <span class="small faint">how long pi_node waits for Unity before it answers TIMEOUT (default 40)</span></div>
+              <label for="fCue">Cue cutoff</label><div><input class="fi n" id="fCue" type="number" min="0" max="1000" step="1"> ms <span class="small faint">feedback cues later than this are not sent (default 40)</span></div>
+              <label for="fShoulder">Shoulder width</label><div><input class="fi n" id="fShoulder" type="number" min="0.1" max="1" step="0.01"> m <span class="small faint">body model for the racket pose (default 0.40)</span></div>
+              <label for="fGrip">Grip forward</label><div><input class="fi n" id="fGrip" type="number" min="0" max="1.5" step="0.01"> m <span class="small faint">hand to racket offset (default 0.35)</span></div>
+            </div>
+          </details>
+          <div class="preview" id="fPreview"></div>
+        </form>
+        <div>
+          <div class="pstate none" id="pState"><span class="dot"></span><div><div class="big">...</div></div></div>
+          <div class="bigbtns"><button type="button" class="primary" id="btnStart">Start</button><button type="button" id="btnRestart">Restart</button><button type="button" class="stop" id="btnStop">Stop</button></div>
+          <div class="fmsg" id="pMsg"></div>
+          <div class="ph" style="margin:0.9rem 0 0.4rem"><h3 class="h3" style="margin:0">Console</h3><span class="sub">last 30 lines of the pi_node output · a copy of every run is kept in ~/evidence</span></div>
+          <pre class="console" id="pConsole"></pre>
+        </div>
+      </div>
+    </section>
+    <section class="panel" id="simPanel" style="margin-top:0.85rem">
+      <div class="ph"><h2>Simulation</h2><button type="button" class="i" data-tip="ctl_sim">i</button><span class="sub">fake Unity, controllers and camera running on this Pi: a demo or a check without hardware</span></div>
+      <div class="simwhere"><span class="muted" style="font-weight:600">Simulation runs on</span><span class="seg" id="whereSeg"><button type="button" data-where="pi">Pi</button><button type="button" data-where="laptop">This laptop</button></span><button type="button" class="i" data-tip="ctl_where">i</button><span class="small faint" id="whereNote"></span></div>
+      <div id="agentBox"></div>
+      <div class="simtop"><div class="bigbtns"><button type="button" class="primary" id="btnDemo">Run demo</button><button type="button" class="stop" id="btnDemoStop">Stop demo</button></div>
+        <div class="small muted" id="demoText"></div></div>
+      <div class="fmsg" id="simMsg"></div>
+      <div id="simWarn"></div>
+      <table class="simtab"><thead><tr><th>Simulator</th><th>Options</th><th>State</th><th></th></tr></thead><tbody>
+        <tr><td><b>Unity</b><div class="small faint">answers pi_node like Unity (UDP 41050 <span class="wherename">on the Pi</span>)</div></td>
+          <td class="opts">hit every <input class="fi n2" id="sUHit" type="number" min="0" max="600" step="0.1"> s · miss every <input class="fi n2" id="sUMiss" type="number" min="0" max="600" step="0.1"> s · drop <input class="fi n2" id="sUDrop" type="number" min="0" max="90" step="1"> %</td>
+          <td id="sUState"></td><td class="nw"><button type="button" data-sim="unity" data-sact="start">Start</button> <button type="button" data-sim="unity" data-sact="stop">Stop</button></td></tr>
+        <tr><td><b>Controllers</b><div class="small faint">the controller IDs pi_node expects</div></td>
+          <td class="opts"><input class="fi n2" id="sCRate" type="number" min="1" max="400" step="1"> samples/s · serve every <input class="fi n2" id="sCServe" type="number" min="0" max="600" step="0.1"> s · stop after <input class="fi n2" id="sCDur" type="number" min="0" max="86400" step="1"> s <span class="faint">(0 = until stopped)</span></td>
+          <td id="sCState"></td><td class="nw"><button type="button" data-sim="controllers" data-sact="start">Start</button> <button type="button" data-sim="controllers" data-sact="stop">Stop</button></td></tr>
+        <tr><td><b>Camera</b><div class="small faint">body joints for person 1</div></td>
+          <td class="opts"><input class="fi n2" id="sKRate" type="number" min="30" max="60" step="1"> frames/s</td>
+          <td id="sKState"></td><td class="nw"><button type="button" data-sim="camera" data-sact="start">Start</button> <button type="button" data-sim="camera" data-sact="stop">Stop</button></td></tr>
+      </tbody></table>
+      <div id="simOut"></div>
+    </section>
+    <section class="panel" style="margin-top:0.85rem">
+      <div class="ph"><h2>Where each device must send</h2></div>
+      <div class="tablewrap" id="setupTable"></div>
+    </section>
+    <div class="grid2" style="margin-top:0.85rem">
+      <section class="panel">
+        <div class="ph"><h2>How to start a test</h2></div>
+        <div id="howto"></div>
+      </section>
+      <section class="panel">
+        <div class="ph"><h2>The Pi</h2><span class="sub">network interfaces, processes, packet capture</span></div>
+        <div id="host"></div>
+      </section>
+    </div>
+  </section>
+</main>
+<script>
+"use strict";
+// ================================================================== helpers
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// colours come from the CSS custom properties of the active theme (see :root), read again on a theme switch
+const COL = {}, THEME_KEYS = ["cin", "ri", "res", "fb", "st", "cam", "good", "warn", "bad", "info", "none", "hit", "miss", "dim", "faint", "text",
+  "pi", "total", "fuse", "outproc", "panel", "line", "line2", "cvnode", "cvlabel", "cvgrid", "canvas-bg"];
+let DARK = false;
+const LEG = {
+  total: { name: "Round trip at the Pi", short: "Total", col: "" },
+  pi_in: { name: "Pi in", short: "Pi in", col: "" },
+  unity_rtt: { name: "Unity round trip", short: "Unity", col: "" },
+  pi_out: { name: "Pi out", short: "Pi out", col: "" },
+};
+const DETAIL = { pi_wake: ["network card to pi_node", ""], pi_fuse: ["racket pose (fusion)", ""], pi_send: ["pi_node to network card", ""],
+  out_proc: ["Unity result to reply", ""], out_send: ["reply to network card", ""] };
+const LVCOL = {};
+function loadTheme() {
+  const cs = getComputedStyle(document.documentElement);
+  for (const k of THEME_KEYS) COL[k.replace("-", "")] = cs.getPropertyValue("--" + k).trim();
+  DARK = document.documentElement.dataset.theme === "dark";
+  LEG.total.col = COL.total; LEG.pi_in.col = COL.cin; LEG.unity_rtt.col = COL.res; LEG.pi_out.col = COL.fb;
+  DETAIL.pi_wake[1] = COL.cin; DETAIL.pi_fuse[1] = COL.fuse; DETAIL.pi_send[1] = COL.ri; DETAIL.out_proc[1] = COL.outproc; DETAIL.out_send[1] = COL.fb;
+  Object.assign(LVCOL, { good: COL.good, warn: COL.warn, bad: COL.bad, info: COL.info, none: COL.none });
+}
+loadTheme();
+const rgba = (hex, a) => { const n = parseInt(String(hex).slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
+const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+// ms with sensible precision: <1 ms 2 decimals, <10 ms 1 decimal, else integer
+function fn(v) { if (!isNum(v)) return "–"; const a = Math.abs(v); return a < 1 ? v.toFixed(2) : a < 10 ? v.toFixed(1) : Math.round(v).toLocaleString("en-US"); }
+const fms = (v) => isNum(v) ? fn(v) + " ms" : "–";
+const fint = (v) => isNum(v) ? Math.round(v).toLocaleString("en-US") : "–";
+const frate = (v) => isNum(v) ? (v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString("en-US")) : "–";
+function fpct(v) { if (!isNum(v)) return "–"; return (v >= 99.95 ? "100" : v >= 99 || v < 1 ? v.toFixed(1) : Math.round(v)) + " %"; }
+function fage(ms) { if (!isNum(ms)) return "never"; if (ms < 1000) return Math.round(ms) + " ms ago"; if (ms < 120000) return (ms / 1000).toFixed(1) + " s ago"; return Math.round(ms / 60000) + " min ago"; }
+function fdur(s) { if (!isNum(s)) return "–"; if (s < 120) return Math.round(s) + " s"; if (s < 7200) return Math.round(s / 60) + " min"; return (s / 3600).toFixed(1) + " h"; }
+const cfgT = () => (S && S.config && S.config.pi_timeout_ms) || 40;
+const cfgE = () => (S && S.config && S.config.esp_expiry_ms) || 50;
+// one rule for latency colours everywhere: good below 75 % of the Pi timeout, warn up to it, bad above
+function latLv(v) { if (!isNum(v)) return "none"; const T = cfgT(); return v > T ? "bad" : v > 0.75 * T ? "warn" : "good"; }
+function latHue(ms, a = 1) {
+  if (!isNum(ms)) return rgba(COL.none, a);
+  const T = cfgT(), x = Math.max(0, Math.min(1, (ms - 0.25 * T) / (0.75 * T)));
+  // darker, saturated hues on the light theme so they read on white
+  return DARK ? `hsla(${150 - 150 * x}, 85%, ${62 - 6 * x}%, ${a})` : `hsla(${150 - 150 * x}, 80%, ${36 + 6 * x}%, ${a})`;
+}
+function fitCanvas(c) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), r = c.getBoundingClientRect();
+  const w = Math.max(10, Math.round(r.width * dpr)), h = Math.max(10, Math.round(r.height * dpr));
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const ctx = c.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); return [ctx, r.width, r.height];
+}
+const htmlCache = new Map();
+function setHTML(id, html) { if (htmlCache.get(id) === html) return; htmlCache.set(id, html); const e = $(id); if (e) e.innerHTML = html; }
+const info = (key) => `<button type="button" class="i" data-tip="${key}" aria-label="Explain">i</button>`;
+const store = { get(k, d) { try { const v = localStorage.getItem("pidash." + k); return v === null ? d : v; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem("pidash." + k, v); } catch (e) { /* private mode */ } } };
+const rootPx = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 14;
+
+// ================================================================== explanations (info tips)
+const TIPS = {
+  flow: "<b>Live flow</b><br>Each line is a network link (UDP). Small dots move at a speed that follows the real message rate. Bigger dots are real sampled transactions, coloured by their round trip at the Pi (green fast, amber close to the Pi timeout, red over it). Hover a device for details.",
+  checklist: "<b>Checklist</b><br>What the dashboard sees right now, as plain sentences. Green = fine, amber = works but needs a look, red = blocks the test, blue ring = optional. Each problem has a hint what to do.",
+  total: "<b>Round trip at the Pi</b> <span class='tk'>total</span><br>From the moment a controller sample (controller_input) reaches the Pi's network card until the Pi's reply (feedback_result) leaves it. It is Pi in + Unity round trip + Pi out.<br>It must stay below the Pi timeout ({T} ms). The ESP32 discards replies older than {E} ms, and it also pays the Wi-Fi trip to and from the Pi, which the Pi cannot see.",
+  pi_in: "<b>Pi in</b><br>controller_input arrives at the Pi's network card until racket_input to Unity leaves it. This is pi_node's own work (read, compute the racket pose, send). Should be well under 1 ms.",
+  unity_rtt: "<b>Unity round trip</b><br>Time from the Pi sending racket_input to receiving Unity's input_result, measured at the Pi's network card. It includes the network both ways and Unity's processing (often waiting for its next frame). This is usually the biggest part.",
+  pi_out: "<b>Pi out</b><br>Unity's input_result arrives at the Pi until feedback_result to the controller leaves. pi_node's own work again; should be well under 1 ms.",
+  in_time: "<b>Answered in time</b><br>Share of replies in the last 10 s that left the Pi within the Pi timeout ({T} ms). Later replies are TIMEOUT replies without Unity's answer. Samples that never got any reply (for example out of order) are counted on the Devices tab.",
+  timeouts: "<b>Timeouts</b><br>TIMEOUT replies per second: the Pi waited {T} ms and Unity's answer did not come in time (too slow or lost), so the controller gets no hit/miss information for that sample.<br>Each controller sends 200 samples/s, so 2 timeouts/s per controller already means 1 of 100.",
+  p50: "<b>Typical</b> <span class='tk'>median, p50</span><br>Half of the values were faster, half slower.",
+  p95: "<b>95 of 100 faster</b> <span class='tk'>p95</span><br>Only 5 in 100 values were slower than this.",
+  p99: "<b>99 of 100 faster</b> <span class='tk'>p99</span><br>Only 1 in 100 values was slower. At 200 samples/s this is still 2 slow replies per second per controller.",
+  max: "<b>Slowest</b> <span class='tk'>max</span><br>The single slowest value in the window.",
+  min: "<b>Fastest</b> <span class='tk'>min</span><br>The single fastest value in the window.",
+  mean: "<b>Average</b> <span class='tk'>mean</span><br>Sum divided by count. A few very slow values pull it up, so the typical value is usually more honest.",
+  n: "<b>Count</b><br>How many values were measured in the window.",
+  over_pi: "<b>Over the Pi timeout</b><br>How many values were longer than the Pi timeout ({T} ms).",
+  over_esp: "<b>Over the ESP32 expiry</b><br>How many values were longer than {E} ms. The controller would throw such a reply away.",
+  window: "<b>Time window</b><br><b>Last 10 s</b>: exact values of the last 10 seconds, best to watch changes.<br><b>Since reset</b>: everything since the last reset, grouped into small bins (about 3 % precision), best for the test report.",
+  budget: "<b>The two deadlines</b><br>The Pi gives up waiting for Unity after {T} ms (from the pi_node command line) and replies TIMEOUT. The ESP32 discards any reply that arrives more than {E} ms after it sent the sample. Bars show the round trip at the Pi; Wi-Fi to and from the controller comes on top.",
+  where: "<b>Where the time goes</b><br>The typical round trip split into its three legs: Pi in, Unity round trip and Pi out. Usually Unity's part dominates.",
+  inside: "<b>Inside the Pi</b><br>A finer split of Pi in and Pi out from pi_node's own timestamps, measured on 1 in 4 transactions. Shows if the Pi itself is slow (scheduling, computing, sending).",
+  pi_wake: "<b>Network card to pi_node</b><br>Packet arrived at the network card until pi_node has read it. Long values mean the Pi was busy (scheduling delay).",
+  pi_fuse: "<b>Racket pose (fusion)</b><br>pi_node computes the racket position and orientation from the sample.",
+  pi_send: "<b>pi_node to network card</b><br>pi_node hands racket_input to the system until it leaves the network card.",
+  out_proc: "<b>Unity result to reply</b><br>pi_node has read Unity's result until it prepares the reply to the controller.",
+  out_send: "<b>Reply to network card</b><br>pi_node hands feedback_result to the system until it leaves the network card.",
+  ia: "<b>Gap between samples</b> <span class='tk'>inter-arrival</span><br>Time between two samples of one controller arriving at the Pi. Ideal: 5 ms at 200 Hz. Big gaps mean Wi-Fi stalls; samples then arrive in bursts.",
+  jitter: "<b>Jitter</b><br>How much the gap between samples varies (standard deviation). Small is good; a few ms is normal on Wi-Fi.",
+  owd: "<b>Delay variation</b> <span class='tk'>relative one-way delay</span><br>How much later than its fastest sample a sample arrives. There is no clock sync between controller and Pi, so 0 means 'as fast as the fastest packet'. It shows Wi-Fi queueing and delay changes, not the absolute delay.",
+  drift: "<b>Clock drift</b><br>How fast the sender's clock runs compared to the Pi's clock, in millionths (ppm). It is measured and removed from the delay variation.",
+  lost: "<b>Lost samples</b><br>Gaps in the controller's sequence numbers: samples that never arrived at the Pi (Wi-Fi loss).",
+  reordered: "<b>Out of order</b><br>Samples that arrived after a newer one. pi_node treats them as repeats and sends no reply, so the controller counts them as timeouts.",
+  dups: "<b>Duplicates</b><br>The same sample arrived twice.",
+  reboots: "<b>Reboots</b><br>The controller started a new boot session (it restarted).",
+  unanswered: "<b>Never answered</b><br>Samples that got no reply from the Pi within 2 s (for example out-of-order samples).",
+  rates: "<b>Messages per second</b><br>in = controller_input from the ESP32; to Unity = racket_input; Unity results = input_result; replies = feedback_result back to the ESP32. All four should be about 200/s.",
+  pos_valid: "<b>Racket position valid</b><br>Share of samples where the Pi could compute a racket position (needs the camera for the body position).",
+  tick: "<b>unity_tick rate</b><br>How many different Unity ticks per second appear in the results. If Unity sends one tick per frame this is its frame rate.",
+  seq_gaps: "<b>Lost results</b><br>Gaps in Unity's message numbers: input_result messages that did not reach the Pi.",
+  cam_proc: "<b>Camera processing</b><br>Time the camera laptop needed from image capture to sending the skeleton (reported by the camera).",
+  counters: "<b>Since reset</b><br>Counted from captured network packets since the last reset (Menu &gt; Reset).",
+  outcomes: "<b>Replies to the controllers</b><br>feedback_result outcomes the Pi sent to the ESP32s. HIT/MISS carry Unity's answer; TIMEOUT means Unity was too late; others are errors.",
+  dispositions: "<b>Unity decisions</b><br>What Unity answered in input_result: applied without contact, HIT, completed miss, and serve decisions.",
+  cues: "<b>Vibration cues</b><br>Replies that ask the controller to vibrate (hit or miss feedback).",
+  pi_status: "<b>pi_status</b><br>pi_node sends a status message to Unity every 100 ms. The dashboard decodes it: which controllers pi_node sees and its own counters.",
+  rawchecks: "<b>All checks from the Pi</b><br>The raw list of checks the dashboard backend computes, with the technical wording. The checklist on the Overview says the same in plain words.",
+  tail: "<b>Live messages</b><br>Decoded messages, sampled: a few complete transactions per second plus every hit, miss, timeout and error. Counters and timing use all messages, not only these.",
+  hist: "<b>Spread</b><br>Each bar shows how many replies took that long (log scale: each step to the right is 10 times longer). A narrow hump is good; a long tail to the right means occasional slow replies.",
+  series: "<b>Over time</b><br>Per half second: solid line = typical, dashed = 99 of 100 faster, dots = slowest. Use it to see when something got slow.",
+  m_controller_input: "<b>controller_input</b><br>ESP32 to Pi, UDP {PC}: one motion sample, 200 per second per controller.",
+  m_feedback_result: "<b>feedback_result</b><br>Pi to ESP32: exactly one reply per sample (HIT, MISS, TIMEOUT, ...), optionally with a vibration cue.",
+  m_racket_input: "<b>racket_input</b><br>Pi to Unity, UDP {PU}: the racket pose for one sample, one per controller sample. Plus pi_status every 100 ms.",
+  m_input_result: "<b>input_result</b><br>Unity to Pi, UDP {PPU}: Unity's answer to one racket_input (contact, hit, miss, serve).",
+  m_camera: "<b>Camera</b><br>Camera laptop to Pi, UDP {PCAM}: skeleton frames, about 30 per second. Optional.",
+  ctl_pi: "<b>Pi program (pi_node)</b><br>pi_node is the program on the Pi that relays every controller sample to Unity and Unity's answer back to the controller. Here it runs as the systemd service <code>pi-node</code>: <b>Start</b> uses the settings on the left, <b>Restart</b> applies changed settings, <b>Stop</b> ends it like Ctrl+C (open samples still get an answer). Every run keeps its console output and journal in <code>~/evidence</code>.",
+  ctl_ctrl: "<b>Controllers</b><br>One row per ESP32. <b>ID</b> = the controller_id in its firmware (1 to 255). <b>Player slot</b> = which player it belongs to in Unity (1 to 4). <b>Camera person</b> = the person index in the camera data (0 = no camera for this controller). <b>Hand</b> = racket hand. At most 4 controllers.",
+  ctl_where: "<b>Simulation runs on</b><br><b>Pi</b>: the simulators run on the Raspberry Pi itself (nothing else needed, but they use more than one of its four cores). <b>This laptop</b>: they run on the laptop with this browser and send over Wi-Fi like real devices; the Pi only runs pi_node and the dashboard. A browser cannot send UDP, so this needs the small helper <code>tools/sim_agent.py</code> running on the laptop; the page talks to it at 127.0.0.1:8765.",
+  ctl_sim: "<b>Simulation</b><br>Small Python programs on the Pi that pretend to be Unity, the ESP32 controllers and the camera. They send over 127.0.0.1, so pi_node and this dashboard work as with real devices. Simulated devices are marked <i>(sim)</i> and a SIMULATION badge shows in the header. Do not mix them with a real test.",
+};
+function tipText(key) {
+  const P = (S && S.config && S.config.ports) || { controller: 41000, camera: 41020, unity: 41050, pi_unity: 41051 };
+  const t = TIPS[key] || "";
+  return t.replace(/\{T\}/g, fn(cfgT())).replace(/\{E\}/g, fn(cfgE())).replace(/\{PC\}/g, P.controller).replace(/\{PU\}/g, P.unity)
+    .replace(/\{PPU\}/g, P.pi_unity).replace(/\{PCAM\}/g, P.camera);
+}
+const Tip = (() => {
+  const box = $("tip"); let anchor = null, pinned = false;
+  function show(el, html, x, y) {
+    box.innerHTML = html; box.style.display = "block";
+    const bw = box.offsetWidth, bh = box.offsetHeight;
+    let left, top;
+    if (el) { const r = el.getBoundingClientRect(); left = r.left + r.width / 2 - bw / 2; top = r.bottom + 8; if (top + bh > innerHeight - 6) top = r.top - bh - 8; }
+    else { left = x + 14; top = y + 14; if (top + bh > innerHeight - 6) top = y - bh - 10; if (left + bw > innerWidth - 6) left = x - bw - 14; }
+    box.style.left = Math.max(6, Math.min(innerWidth - bw - 6, left)) + "px"; box.style.top = Math.max(6, top) + "px";
+  }
+  function hide() { box.style.display = "none"; if (anchor) anchor.classList.remove("pinned"); anchor = null; pinned = false; }
+  document.addEventListener("mouseover", (e) => { const b = e.target.closest && e.target.closest("[data-tip]"); if (b && !pinned) { anchor = b; show(b, tipText(b.dataset.tip)); } else if (!b && !pinned && anchor) hide(); });
+  document.addEventListener("focusin", (e) => { const b = e.target.closest && e.target.closest("[data-tip]"); if (b) { anchor = b; show(b, tipText(b.dataset.tip)); } });
+  // a live re-render can replace the focused anchor: keep the tip then, hide it only when focus really moves on
+  document.addEventListener("focusout", () => setTimeout(() => { if (!pinned && anchor && anchor.isConnected && !anchor.contains(document.activeElement)) hide(); }, 0));
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("[data-tip]");
+    if (b) { if (pinned && anchor === b) { hide(); return; } hide(); anchor = b; pinned = true; b.classList.add("pinned"); show(b, tipText(b.dataset.tip)); }
+    else if (pinned) hide();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
+  window.addEventListener("scroll", () => { if (!pinned) hide(); }, { passive: true });
+  return { show, hide, at: (html, x, y) => { if (!pinned) { anchor = null; show(null, html, x, y); } }, off: () => { if (!pinned && !anchor) box.style.display = "none"; } };
+})();
+
+// ================================================================== state
+let S = null, ST = null;
+let scope = "all", win = store.get("win", "recent"), seriesLeg = "total";
+const SERIES = {};
+let tailLive = true, tailSkipped = 0, lastMsg = 0, msgCount = 0, msgRate = 0, live = false;
+let tab = "overview";
+const TABS = ["overview", "timing", "devices", "messages", "setup"];
+
+function mergeSeries(series) {
+  for (const [sc, legs] of Object.entries(series || {})) {
+    SERIES[sc] = SERIES[sc] || {};
+    for (const [leg, pts] of Object.entries(legs)) {
+      const m = SERIES[sc][leg] = SERIES[sc][leg] || new Map();
+      for (const p of pts) m.set(p[0], p);
+      if (m.size > 260) { const keys = [...m.keys()].sort((a, b) => a - b); for (const k of keys.slice(0, m.size - 240)) m.delete(k); }
+    }
+  }
+}
+
+// ================================================================== tabs
+function setTab(t, push) {
+  if (!TABS.includes(t)) t = "overview";
+  if (t !== tab) window.scrollTo(0, 0);
+  tab = t; store.set("tab", t);
+  for (const v of document.querySelectorAll(".view")) v.classList.toggle("on", v.id === "v-" + t);
+  for (const a of document.querySelectorAll("#tabs a")) a.classList.toggle("on", a.dataset.tab === t);
+  if (push && location.hash !== "#" + t) history.replaceState(null, "", "#" + t);
+  Tip.hide(); measureChrome();
+  if (t === "setup") CTL.poll(true);
+  if (S) { renderTick(true); if (ST) renderStats(); }
+  FX.visible(t === "overview");
+}
+window.addEventListener("hashchange", () => setTab(location.hash.slice(1), false));
+function measureChrome() { document.documentElement.style.setProperty("--chrome", $("top").offsetHeight + "px"); }
+
+// ================================================================== stream
+function connect() {
+  fetch("/api/history").then((r) => r.json()).then((h) => mergeSeries(h.series)).catch(() => {});
+  const es = new EventSource("/api/stream");
+  es.onopen = () => setLive(true);
+  es.onerror = () => setLive(false);
+  es.onmessage = (e) => {
+    let msg; try { msg = JSON.parse(e.data); } catch (err) { return; }
+    msgCount++; lastMsg = performance.now(); if (!live) setLive(true);
+    if (!msg.sys) msg.sys = S ? S.sys : {};   // host info is sent once per second
+    S = msg;
+    if (msg.stats) { ST = msg.stats; mergeSeries(ST.series); renderStats(); }
+    renderTick(false);
+    for (const ev of msg.events || []) FX.event(ev);
+    addTail(msg.tail || []);
+  };
+}
+function setLive(ok) {
+  live = ok;
+  setHTML("liveChip", ok ? `<span class="dot good"></span>live` : `<span class="dot bad"></span>reconnecting`);
+  if (!ok) renderBanner();
+}
+setInterval(() => { msgRate = msgCount; msgCount = 0; if (live && performance.now() - lastMsg > 3000) setLive(false); }, 1000);
+
+// ================================================================== checklist (plain-language state)
+function checks() {
+  const s = S, sys = s.sys || {}, node = sys.pi_node || {}, d = s.devices, P = s.config.ports, ip = sys.primary_ip || "<pi-ip>";
+  const out = [];
+  const add = (lv, text, hint, key) => out.push({ lv, text, hint, key });
+  const C = s.control || {};
+  if (C.simulation) {
+    const onLaptop = C.remote && C.remote.active;
+    add("info", onLaptop ? `Simulation is running on the laptop ${C.remote.laptop_ip}` : "Simulation is running on this Pi", "Unity, controllers or camera marked (sim) are simulators, not real devices. Stop demo ends it.", "sim");
+    const real = realDevices();
+    if (real.length) add("warn", `Real devices send during the simulation: ${real.join(", ")}`, "Their numbers mix with the simulated ones. Stop the simulation for a real test.", "simreal");
+  }
+  if (sys.pi_node && !node.running) {
+    const failed = C.pi_node && C.pi_node.state === "failed";
+    add("bad", failed ? "The Pi program (pi_node) stopped with an error" : "The Pi program (pi_node) is stopped",
+      C.available ? (failed ? "The last console lines are in Setup &gt; Pi program." : "Press Start above, or check its settings in Setup &gt; Pi program.")
+        : `Start it on the Pi: <code>./build/pi_node --unity-host ${esc(d.unity.ip || d.unity.target_ip || "<unity-laptop-ip>")} --controller 1:1:1:R</code> (see Setup)`, "node");
+  }
+  else if (node.running) add("good", `pi_node is running (up ${fdur(node.running_s)})`, null, "node");
+  if (node.running && node.ports_differ) add("warn", "pi_node uses other ports than the dashboard", "Restart the dashboard with the matching --*-port options (see README)", "ports");
+  const T = cfgT();
+  if (!d.controllers.length) add("bad", "No controller is sending yet", `Point each ESP32 to <code>${esc(ip)}</code> port ${P.controller} (APP_RECEIVER_IPV4) and switch it on`, "ctrl");
+  for (const c of d.controllers) {
+    const name = `Controller ${c.id}`;
+    if (c.state === "missing") add("bad", `${name} is silent`, `Set APP_RECEIVER_IPV4 = <code>${esc(ip)}</code>, port ${P.controller}; check that it is on the same Wi-Fi`, "c" + c.id);
+    else if (c.state === "stale") add("bad", `${name} stopped sending (last sample ${fage(c.age_ms)})`, "Rebooting, out of Wi-Fi range or switched off?", "c" + c.id);
+    else if (!c.configured && node.running) add("warn", `${name} sends, but pi_node does not know it`, `Add <code>--controller ${c.id}:SLOT:PERSON:HAND</code> to the pi_node command; otherwise it answers INVALID_INPUT`, "c" + c.id);
+    else if (c.rate < 0.9 * (c.expected_hz || 200)) add("warn", `${name} sends only ${frate(c.rate)} of ${frate(c.expected_hz || 200)} samples/s`, "Weak Wi-Fi or a busy controller: move it closer to the access point", "c" + c.id);
+    else add("good", `${name} sends ${frate(c.rate)} samples/s`, null, "c" + c.id);
+  }
+  const reo = s.rates.ctrl_reordered || 0;
+  if (reo >= 0.5) add("warn", `${frate(reo)} samples/s arrive out of order`, "Wi-Fi reordering: pi_node does not answer those samples, so the controller counts them as timeouts", "reo");
+  const u = d.unity;
+  if (u.not_answering) {
+    const icmp = (s.icmp || []).filter((i) => i.orig && i.orig.endsWith(":" + P.unity) && s.t - i.t < 5000);
+    add("bad", "Unity is not answering", `Check that Unity listens on UDP ${P.unity} and replies to <code>${esc(ip)}:${P.pi_unity}</code>; allow UDP ${P.unity} in the laptop firewall${icmp.length ? " (the laptop reports: port unreachable)" : ""}`, "unity");
+  } else if (u.state === "missing" && !isNum(u.ri_age_ms)) add(node.running ? "bad" : "warn", "Nothing has been sent to Unity yet", "Needs pi_node running and at least one controller sending", "unity");
+  else if (u.state === "missing") add("bad", "Unity has not answered yet", `Pi sends to <code>${esc(u.target_ip)}:${u.target_port}</code>; start Unity there and reply to <code>${esc(ip)}:${P.pi_unity}</code>`, "unity");
+  else if (u.state === "stale") add("warn", `Unity has been silent for ${fage(u.age_ms).replace(" ago", "")}`, "Fine if no controller is sending; otherwise check Unity", "unity");
+  else add("good", `Unity answers (${frate(u.rate_out)} results/s)`, null, "unity");
+  // timing
+  const tot = ST && ST.legs && ST.legs.all && ST.legs.all.total ? ST.legs.all.total.recent : null;
+  if (tot && tot.n) {
+    const pct = 100 * (tot.n - (tot.over_pi || 0)) / tot.n;
+    const late = s.rates.results_late || 0;
+    const lateTxt = late >= 0.5 ? ` ${frate(late)} results/s arrive after the Pi already gave up.` : "";
+    if (pct >= 99) add("good", `Replies arrive in time (${fpct(pct)} within ${fn(T)} ms)`, null, "time");
+    else add(pct >= 95 ? "warn" : "bad", `Only ${fpct(pct)} of replies arrive within ${fn(T)} ms`, `Unity answers too slowly: it should answer in the same or next frame.${lateTxt} See the Timing tab.`, "time");
+  }
+  const pis = d.pi;
+  if (node.running && (!isNum(pis.status_age_ms) || pis.status_age_ms > 500)) add("warn", "pi_node sends no status to Unity", "Check --unity-host and the ports of pi_node", "status");
+  if (u.foreign_pi_session) add("warn", `${fint(u.foreign_pi_session)} Unity results belong to an older Pi session`, "Unity answers with an old pi_session_id; restart Unity or check its identity copy", "foreign");
+  const cam = d.camera;
+  if (cam.state === "missing" || (cam.state === "stale" && cam.age_ms > 10000)) add("info", "Camera is off (optional)", `To use it, the camera laptop sends to <code>${esc(ip)}:${P.camera}</code>`, "cam");
+  else if (cam.state === "stale") add("warn", `Camera stopped sending (${fage(cam.age_ms)})`, "Racket positions become invalid without the camera", "cam");
+  else if (cam.frame_rate < 0.8 * (cam.expected_hz || 30)) add("info", `Camera sends ${frate(cam.frame_rate)} frames/s (expected about ${frate(cam.expected_hz)})`, "Camera laptop busy or weak Wi-Fi", "cam");
+  else add("good", `Camera sends ${frate(cam.frame_rate)} frames/s`, null, "cam");
+  const cap = sys.capture || {};
+  if (cap.error) add("bad", "The dashboard cannot capture packets", `${esc(cap.error)}; it needs CAP_NET_RAW (see README)`, "cap");
+  else if (cap.drops) add("warn", `The dashboard missed ${fint(cap.drops)} packets`, "The Pi was too busy; dashboard numbers may be incomplete (pi_node is not affected)", "cap");
+  return out;
+}
+const LVORD = { bad: 0, warn: 1, info: 2, good: 3 };
+function overall(items) {
+  const d = S.devices, worst = items.reduce((a, it) => (LVORD[it.lv] < LVORD[a] ? it.lv : a), "good");
+  const lv = worst === "info" ? "good" : worst;
+  const probs = items.filter((it) => it.lv === lv && lv !== "good");
+  if (lv === "good") {
+    const n = d.controllers.length, cam = d.camera.state === "connected";
+    return { lv, text: `All good: ${n} controller${n === 1 ? "" : "s"}, Unity${cam ? " and camera" : ""} are talking`, short: "All good" };
+  }
+  const more = probs.length > 1 ? ` (+${probs.length - 1} more)` : "";
+  return { lv, text: (lv === "warn" ? "Running, but: " : "") + probs[0].text + more, short: probs[0].text + more };
+}
+
+// ================================================================== tick render (10 Hz)
+let lastSlow = 0;
+function renderTick(force) {
+  renderHeader();
+  const now = performance.now(), slow = force || now - lastSlow > 500;
+  renderBanner();
+  if (slow) {
+    lastSlow = now;
+    if (tab === "devices") { renderCards(); renderCounters(); renderPiStatus(); renderRaw(); }
+    if (tab === "setup") { renderSetup(); renderHost(); CTL.render(); CTL.poll(false); }
+  }
+  FX.sync(S);
+}
+function renderHeader() {
+  const s = S, sys = s.sys || {}, node = sys.pi_node || {}, dash = sys.dashboard || {}, cap = sys.capture || {};
+  setHTML("nodeChip", !sys.pi_node ? `<span class="dot"></span>pi_node ?` : node.running ? `<span class="dot good"></span>pi_node running` : `<span class="dot bad"></span>pi_node stopped`);
+  const simOn = !!(s.control && s.control.simulation);
+  if ($("simChip").hidden === simOn) { $("simChip").hidden = !simOn; measureChrome(); }
+  const rows = [["Dashboard CPU", `${dash.cpu_pct ?? "–"} %`], ["Load (1/5/15 min)", (sys.load || []).map((x) => x.toFixed(2)).join(" ")], ["Temperature", isNum(sys.temp_c) ? sys.temp_c.toFixed(1) + " °C" : "–"],
+    ["Packets captured", `${fint(s.rates.udp)} /s`], ["Capture drops", cap.error ? "error" : fint(cap.drops)], ["pi_node", node.running ? `pid ${node.pid}, ${node.cpu_pct ?? "–"} % CPU, up ${fdur(node.running_s)}` : "not running"],
+    ["Pi session", s.devices.pi.session || "–"], ["Statistics since", new Date(s.since_ms).toLocaleTimeString()], ["Host", `${esc(sys.hostname || "–")} · ${esc(sys.primary_ip || "")}`],
+    ["Updates from the Pi", `${msgRate} /s`]];
+  if (sys.throttled) rows.push(["Throttled", esc(sys.throttled)]);
+  setHTML("sysBox", rows.map(([k, v]) => `<span class="k">${k}</span><span class="v">${v}</span>`).join(""));
+}
+function renderBanner() {
+  if (!S) return;
+  let o;
+  const items = checks();
+  if (!live) o = { lv: "none", text: "No live data from the dashboard on the Pi: reconnecting ...", short: "No live data" };
+  else o = overall(items);
+  setHTML("hdrStatus", `<span class="dot ${o.lv}"></span><span class="t">${esc(o.short)}</span>`);
+  const node = (S.sys || {}).pi_node || {};
+  const C = S.control || {};
+  const sub = `${C.simulation ? (C.remote && C.remote.active ? `SIMULATION on laptop ${C.remote.laptop_ip} · ` : "SIMULATION on this Pi · ") : ""}${node.running ? "pi_node up " + fdur(node.running_s) : "pi_node not running"} · numbers from the last 10 s · statistics since ${new Date(S.since_ms).toLocaleTimeString()}`;
+  setHTML("banner", `<div class="light ${o.lv}"><i></i><i></i><i></i></div><div style="min-width:0"><div class="bt">${esc(o.text)}</div><div class="bs">${sub}</div></div>${CTL.bannerActions()}`);
+  $("banner").className = "banner " + o.lv;
+  if (tab === "overview") {
+    const order = items.slice().sort((a, b) => LVORD[a.lv] - LVORD[b.lv]);
+    setHTML("checklist", order.map((it) => `<li class="ck ${it.lv}"><span class="lt"></span><div><div class="ct">${esc(it.text)}</div>${it.hint ? `<div class="ch">${it.hint}</div>` : ""}</div></li>`).join(""));
+    renderKpis();
+  }
+  const nb = items.filter((i) => i.lv === "bad").length, nw = items.filter((i) => i.lv === "warn").length;
+  setHTML("devBadge", nb ? `<span class="badge">${nb}</span>` : nw ? `<span class="badge warn">${nw}</span>` : "");
+}
+function renderKpis() {
+  const L = ST && ST.legs && ST.legs.all, T = cfgT();
+  const t = L && L.total ? L.total.recent : {}, u = L && L.unity_rtt ? L.unity_rtt.recent : {};
+  const TAG = { good: "within budget", warn: "close to the limit", bad: "over the limit", none: "no data yet" };
+  const lat = (title, key, r) => {
+    const lv = r.n ? latLv(r.p99) : "none";
+    return `<div class="kpi ${lv}"><div class="k">${title}${info(key)}</div><div class="v"><small>typically </small>${fn(r.p50)}<small> ms</small></div>
+      <div class="s">${r.n ? `99 of 100 under <b class="${lv}">${fms(r.p99)}</b> · slowest ${fms(r.max)}` : "waiting for transactions"}</div><div class="tag ${lv}">${TAG[lv]}</div></div>`;
+  };
+  let h = lat("Round trip at the Pi", "total", t) + lat("Unity round trip", "unity_rtt", u);
+  const pct = t.n ? 100 * (t.n - (t.over_pi || 0)) / t.n : null;
+  const plv = pct === null ? "none" : pct >= 99 ? "good" : pct >= 95 ? "warn" : "bad";
+  h += `<div class="kpi ${plv}"><div class="k">Answered in time${info("in_time")}</div><div class="v ${plv}">${pct === null ? "–" : fpct(pct).replace(" %", "")}<small> %</small></div>
+    <div class="s">${t.n ? `${fint(t.over_pi)} of ${fint(t.n)} replies took over ${fn(T)} ms` : "waiting for transactions"}</div><div class="tag ${plv}">${{ good: "fine", warn: "some too late", bad: "many too late", none: "no data yet" }[plv]}</div></div>`;
+  const to = S.rates.timeouts || 0, fbr = S.rates.feedback || 0, share = fbr ? 100 * to / fbr : 0;
+  const tlv = !fbr ? "none" : to < 0.5 ? "good" : share <= 1 ? "warn" : "bad";
+  h += `<div class="kpi ${tlv}"><div class="k">Timeouts${info("timeouts")}</div><div class="v ${tlv}">${frate(to)}<small> per s</small></div>
+    <div class="s">${fbr ? `${fpct(share)} of ${frate(fbr)} replies/s: Unity too late or lost` : "no replies right now"}</div><div class="tag ${tlv}">${{ good: "none", warn: "a few", bad: "too many", none: "no data" }[tlv]}</div></div>`;
+  setHTML("kpis", h);
+}
+
+// ================================================================== devices tab
+const stLv = (st) => st === "connected" ? "good" : st === "stale" ? "warn" : st === "optional" ? "none" : "bad";
+const ST_TXT = { connected: "connected", stale: "stopped", missing: "missing" };
+function kvs(rows) {
+  return `<div class="kv">` + rows.map((r) => r[0] === "#" ? `<span class="grp">${r[1]}</span>` : `<span class="k">${r[0]}${r[2] ? info(r[2]) : ""}</span><span class="v ${r[3] || ""}">${r[1]}</span>`).join("") + `</div>`;
+}
+function mini(rows) {
+  return `<table class="mini"><tr><th class="l"></th><th>typical<small>p50</small></th><th>99 of 100<small>p99</small></th><th>slowest<small>max</small></th></tr>`
+    + rows.map(([n, tip, r]) => `<tr><td>${n}${info(tip)}</td><td>${fms(r.p50)}</td><td>${fms(r.p99)}</td><td>${fms(r.max)}</td></tr>`).join("") + `</table>`;
+}
+function renderCards() {
+  const d = S.devices, L = (ST && ST.link) || {}, W = (r) => (r || {}).recent || {};
+  let h = "";
+  for (const c of d.controllers) {
+    const l = L[String(c.id)] || {}, ia = W(l.ia), owd = W(l.owd);
+    let lv = stLv(c.state); if (lv === "good" && (c.rate < 0.9 * c.expected_hz || !c.configured)) lv = "warn";
+    const outs = Object.entries(c.outcomes || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)} ${fint(v)}`).join(" · ");
+    h += `<div class="card ${lv}"><h3><span>Controller ${c.id}${c.slot ? ` <span class="sub">slot ${c.slot}</span>` : ""}</span><span class="stb ${lv}">${ST_TXT[c.state] || c.state}${c.configured ? "" : ", not in pi_node"}</span></h3>` + kvs([
+      ["Address", esc(c.ip ? c.ip + ":" + c.port : "–")], ["Last sample", fage(c.age_ms)],
+      ["Samples in", frate(c.rate) + " /s", "rates", c.rate < 0.9 * c.expected_hz ? "warn" : ""], ["Sent on to Unity", frate(c.ri_rate) + " /s"],
+      ["Unity results", frate(c.res_rate) + " /s"], ["Replies to the controller", frate(c.fb_rate) + " /s"],
+      ["#", "Wi-Fi quality"],
+    ]) + mini([["Gap between samples", "ia", ia], ["Delay variation", "owd", owd]]) + kvs([
+      ["Jitter", fms(l.jitter_sd_ms), "jitter"],
+      ["Clock drift", isNum(l.drift_ppm) ? fn(l.drift_ppm) + " ppm" : "measuring", "drift"],
+      ["Lost samples", `${fint(c.lost)} (${(l.loss_pct ?? 0).toFixed(2)} %)`, "lost", c.lost ? "warn" : ""],
+      ["Out of order", fint(c.reordered), "reordered", c.reordered ? "warn" : ""],
+      ["Duplicates", fint(c.dups), "dups"],
+      ["Reboots", fint(c.restarts), "reboots"],
+      ["Waiting / never answered", `${c.open ?? "–"} / ${fint(c.unanswered)}`, "unanswered", c.unanswered ? "warn" : ""],
+      ["#", "Content"],
+      ["Racket position valid", c.ri ? Math.round(100 * c.pos_valid / c.ri) + " %" : "–", "pos_valid"],
+      ["Quality", esc(c.quality || "–")], ["Orientation valid", c.orientation_valid === true ? "yes" : c.orientation_valid === false ? "no" : "–"],
+      ["Grip position", c.grip ? c.grip.map((x) => x.toFixed(2)).join(", ") + " m" : "–"],
+      ["Serve samples", fint(c.serve)], ["Last gesture", c.gesture ?? "–"],
+      ["Battery", c.battery_mv ? c.battery_mv + " mV" : "–"], ["Saturated samples", fint(c.saturated)],
+      ["Boot session", esc(c.boot || "–")],
+    ]) + `<div class="small muted" style="margin-top:0.35rem">Replies: ${outs || "none yet"}</div></div>`;
+  }
+  const u = d.unity, ulv = u.not_answering ? "bad" : stLv(u.state);
+  h += `<div class="card ${ulv}"><h3><span>Unity laptop</span><span class="stb ${ulv}">${u.not_answering ? "not answering" : ST_TXT[u.state] || u.state}</span></h3>` + kvs([
+    ["Results come from", esc(u.ip ? u.ip + ":" + u.port : "–")], ["Pi sends to", esc(u.target_ip ? u.target_ip + ":" + u.target_port : "–")],
+    ["Last result", fage(u.age_ms)], ["Last input from the Pi", fage(u.ri_age_ms)],
+    ["Inputs from the Pi", frate(u.rate_in) + " /s"], ["Results to the Pi", frate(u.rate_out) + " /s"],
+    ["unity_tick rate", isNum(u.tick_rate) ? frate(u.tick_rate) + " /s" : "–", "tick"],
+    ["Unity session", esc(u.session || "–")], ["Unity restarts seen", fint(u.restarts)],
+    ["Lost results", fint(u.seq_gaps), "seq_gaps", u.seq_gaps ? "warn" : ""],
+    ["Results for another Pi session", fint(u.foreign_pi_session), null, u.foreign_pi_session ? "warn" : ""],
+  ]) + `</div>`;
+  const cam = d.camera, cl = (ST && ST.camera) || {}, cia = W(cl.ia), cowd = W(cl.owd), cproc = W(cl.proc);
+  const clv = cam.state === "missing" ? "none" : stLv(cam.state);
+  h += `<div class="card ${clv}"><h3><span>Camera laptop <span class="sub">optional</span></span><span class="stb ${clv}">${cam.state === "missing" ? "off" : ST_TXT[cam.state]}</span></h3>` + kvs([
+    ["Address", esc(cam.ip ? cam.ip + ":" + cam.port : "–")], ["Last message", fage(cam.age_ms)],
+    ["Frames per second", `${frate(cam.frame_rate)} (expected ${frate(cam.expected_hz)})`],
+  ]) + mini([["Gap between frames", "ia", cia], ["Delay variation", "owd", cowd], ["Camera processing", "cam_proc", cproc]]) + kvs([
+    ["Frame gaps", fint(cam.frame_gaps)], ["Dropped by the camera", cam.dropped_total ?? "–"],
+    ["Ready", cam.ready === true ? "yes" : cam.ready === false ? "no" : "–"], ["Persons / joints", `${esc((cam.persons || []).join(", ") || "–")} / ${cam.joints ?? "–"}`],
+  ]) + `</div>`;
+  setHTML("cards", h);
+}
+function chips(obj, colors) {
+  return Object.entries(obj || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<span class="oc" style="color:${colors[k] || "var(--text)"}">${esc(k)}<b>${fint(v)}</b></span>`).join("") || `<span class="faint small">none yet</span>`;
+}
+function renderCounters() {
+  const c = S.counts, o = c.outcomes;
+  setHTML("outcomes", chips(o, { HIT: "var(--hit)", MISS: "var(--fb)", TIMEOUT: "var(--bad)", INVALID_INPUT: "var(--warn)", INTERNAL_ERROR: "var(--bad)", OVERLOADED: "var(--warn)", STALE_INPUT: "var(--warn)" }));
+  setHTML("disp", chips(c.dispositions, { HIT: "var(--hit)", COMPLETED_MISS: "var(--miss)", APPLIED_NO_CONTACT: "var(--text)", INVALID_INPUT: "var(--warn)", TECHNICAL_FAILURE: "var(--bad)" }) + " " + chips(c.serve, { SERVE_USED: "var(--st)" }));
+  setHTML("cues", chips(c.cues, { "HIT eligible": "var(--hit)", "MISS eligible": "var(--miss)" }));
+  const other = c.feedback - (o.HIT || 0) - (o.MISS || 0) - (o.TIMEOUT || 0);
+  const cueHit = Object.entries(c.cues).filter(([k]) => k.startsWith("HIT")).reduce((a, [, v]) => a + v, 0);
+  const cueMiss = Object.entries(c.cues).filter(([k]) => k.startsWith("MISS")).reduce((a, [, v]) => a + v, 0);
+  setHTML("summaryLine", esc(`rx ctrl=${c.ctrl_datagrams} cam=${c.camera_datagrams} unity=${c.input_results} | inputs sent=${c.racket_inputs} | results ok=${c.results_matched} late=${c.results_late} unmatched=${c.results_unmatched} | replies=${c.feedback} (hit=${o.HIT || 0} miss=${o.MISS || 0} timeout=${o.TIMEOUT || 0} other=${other}) open=${c.tx_open} | cues hit=${cueHit} miss=${cueMiss} dup=${c.ctrl_duplicates + c.ctrl_reordered} | pos=${c.ri_position_valid} serve=${c.ri_serve_candidates} | decode errors=${c.ctrl_decode_errors}/${c.camera_decode_errors}/${c.unity_decode_errors}`));
+  const T = fn(cfgT()), E = fn(cfgE());
+  const rows = [
+    ["Transactions completed (reply captured)", c.tx_completed], ["Waiting for a reply right now", c.tx_open],
+    ["No reply after 2 s", c.tx_unanswered, c.tx_unanswered ? "bad" : ""], ["  of which never forwarded to Unity", c.tx_unanswered_not_forwarded],
+    [`Replies later than ${T} ms / ${E} ms`, `${fint(c.tx_over_pi_budget)} / ${fint(c.tx_over_esp_budget)}`, c.tx_over_esp_budget ? "bad" : ""],
+    ["Controller samples lost / out of order", `${fint(c.ctrl_lost)} / ${fint(c.ctrl_reordered)}`, c.ctrl_lost || c.ctrl_reordered ? "warn" : ""],
+    ["Duplicate controller samples", c.ctrl_duplicates], ["Controller reboots", c.ctrl_restarts],
+    ["Unity results late / duplicate / unmatched", `${fint(c.results_late)} / ${fint(c.results_duplicate)} / ${fint(c.results_unmatched)}`, c.results_late ? "warn" : ""],
+    ["Replies unmatched / duplicate", `${fint(c.fb_unmatched)} / ${fint(c.fb_duplicate)}`],
+    ["racket_input without a captured controller_input", c.ri_unmatched],
+    ["Decode errors ctrl / cam / unity / pi to unity / feedback", `${c.ctrl_decode_errors} / ${c.camera_decode_errors} / ${c.unity_decode_errors} / ${c.pi_unity_decode_errors} / ${c.fb_decode_errors}`],
+    ["ICMP errors (port unreachable)", c.icmp_errors, c.icmp_errors ? "warn" : ""],
+    ["Serve candidates / gestures", `${fint(c.ri_serve_candidates)} / ${fint(c.serve_gestures)}`],
+    ["Dashboard only: animation events / tail rows skipped", `${fint(c.events_dropped)} / ${fint(c.tail_dropped)}`],
+  ];
+  setHTML("acct", rows.map(([k, v, cls]) => `<tr><td>${esc(k)}</td><td class="${cls || ""}">${typeof v === "number" ? fint(v) : esc(v)}</td></tr>`).join(""));
+}
+function renderPiStatus() {
+  const p = S.devices.pi, st = p.status;
+  if (!st) { setHTML("piStatus", `<div class="muted">No pi_status captured yet (last ${fage(p.status_age_ms)}).</div>`); setHTML("recon", ""); return; }
+  const ctr = st.counters;
+  let h = kvs([["pi_session_id", esc(st.pi_session_id)], ["Status messages", `${frate(p.status_rate)} of ${frate(p.status_expected_hz)} per s · ${fage(p.status_age_ms)}`],
+    ["Camera connected", `${st.camera_connected ? "yes" : "no"} (last frame ${fn(st.camera_last_frame_age_ms)} ms ago)`]]);
+  h += `<div class="tablewrap" style="margin-top:0.5rem"><table><tr><th>Controller</th><th>slot</th><th>connected</th><th>last sample</th><th>samples/s</th></tr>` + st.controllers.map((c) =>
+    `<tr><td>Controller ${c.controller_id}</td><td>${c.player_slot}</td><td class="${c.connected ? "good" : "bad"}">${c.connected ? "yes" : "no"}</td><td>${fms(c.last_sample_age_ms)}</td><td>${frate(c.samples_per_s)}</td></tr>`).join("") + `</table></div>`;
+  h += `<div style="margin-top:0.5rem">` + kvs(Object.entries(ctr).map(([k, v]) => [esc(k), fint(v)])) + `</div>`;
+  setHTML("piStatus", h);
+  const b = p.status_baseline || {}, c = S.counts, o = c.outcomes;
+  const cues = Object.values(c.cues).reduce((a, v) => a + v, 0);
+  const rows = [["inputs_sent", "racket_input captured", c.racket_inputs], ["results_accepted", "input_result matched before reply", c.results_matched],
+    ["timeouts", "TIMEOUT replies", o.TIMEOUT || 0], ["replies_sent", "feedback_result captured", c.feedback], ["feedback_routed", "replies with a cue", cues],
+    ["inputs_rejected", "OVERLOADED + INVALID_INPUT + STALE replies (approx.)", (o.OVERLOADED || 0) + (o.INVALID_INPUT || 0) + (o.STALE_INPUT || 0)],
+    ["results_rejected", "late + duplicate + unmatched results", c.results_late + c.results_duplicate + c.results_unmatched]];
+  setHTML("recon", `<tr><th>pi_status counter</th><th>pi_node says</th><th>captured</th><th>difference</th><th class="l">captured as</th></tr>` + rows.map(([k, label, cap]) => {
+    const dlt = (ctr[k] ?? 0) - (b[k] ?? 0), diff = cap - dlt;
+    return `<tr><td class="mono">${k}</td><td>${fint(dlt)}</td><td>${fint(cap)}</td><td class="${Math.abs(diff) <= 2 ? "good" : "warn"}">${diff > 0 ? "+" : ""}${diff}</td><td class="l wrap muted">${label}</td></tr>`;
+  }).join(""));
+}
+function renderRaw() {
+  const lvMap = { error: "bad", warn: "warn", info: "info", ok: "good" };
+  setHTML("rawAlerts", (S.alerts || []).map((a) => `<div class="ck ${lvMap[a.level] || "info"}"><span class="lt"></span><div><div class="ct">${esc(a.text)}</div>${a.hint ? `<div class="ch">${esc(a.hint)}</div>` : ""}</div></div>`).join(""));
+  const ic = (S.icmp || []).slice(-6).reverse();
+  setHTML("icmpList", ic.length ? `<div class="h3" style="margin-top:0.8rem">Recent "unreachable" messages from other devices</div><div class="tablewrap"><table><tr><th>time</th><th>from</th><th>kind</th><th>for a message to</th><th>count</th></tr>` +
+    ic.map((i) => `<tr><td>${new Date(i.t).toLocaleTimeString()}</td><td>${esc(i.from)}</td><td>${esc(i.kind)}</td><td>${esc(i.orig)}</td><td>${fint(i.count)}</td></tr>`).join("") + `</table></div>` : "");
+}
+
+// ================================================================== setup tab
+function renderSetup() {
+  const sys = S.sys || {}, ip = sys.primary_ip || "<pi-ip>", P = S.config.ports, node = sys.pi_node || {}, cfg = node.config || {};
+  const u = S.devices.unity, cam = S.devices.camera, ctrls = S.devices.controllers;
+  const unityHost = cfg.unity_host || u.target_ip || null;
+  const stc = (lv, t) => `<span class="${lv}">${t}</span>`;
+  let h = `<table><tr><th>Device</th><th class="l">Must send to</th><th class="l">Seen from</th><th class="l">Status</th></tr>`;
+  for (const c of ctrls) h += `<tr><td>Controller ${c.id}${c.configured ? "" : " <span class='warn small'>(not in pi_node)</span>"}</td><td class="l"><code class="target">${esc(ip)}</code> UDP ${P.controller}</td><td class="l">${c.ip ? esc(c.ip + ":" + c.port) + (isSim(c.ip) ? " <span class='faint small'>(simulator)</span>" : "") : "–"}</td><td class="l">${stc(stLv(c.state), ST_TXT[c.state] || c.state)}</td></tr>`;
+  if (!ctrls.length) h += `<tr><td>ESP32 controllers</td><td class="l"><code class="target">${esc(ip)}</code> UDP ${P.controller}</td><td class="l">–</td><td class="l">${stc("bad", "none seen")}</td></tr>`;
+  h += `<tr><td>Unity laptop</td><td class="l">listens on UDP ${P.unity}, replies to <code class="target">${esc(ip)}:${P.pi_unity}</code></td><td class="l">${u.ip ? esc(u.ip + ":" + u.port) + (isSim(u.ip) ? " <span class='faint small'>(simulator)</span>" : "") : "–"}</td><td class="l">${u.not_answering ? stc("bad", "not answering") : stc(stLv(u.state), ST_TXT[u.state] || u.state)}</td></tr>`;
+  h += `<tr><td>Pi to Unity</td><td class="l">pi_node --unity-host <code class="target">${esc(unityHost || "?")}</code> port ${P.unity}</td><td class="l">${u.target_ip ? "sends to " + esc(u.target_ip + ":" + u.target_port) : "–"}</td><td class="l">${u.target_ip ? (!unityHost || u.target_ip === unityHost ? stc("good", "ok") : stc("warn", "differs")) : "–"}</td></tr>`;
+  h += `<tr><td>Camera laptop <span class="faint small">(optional)</span></td><td class="l"><code class="target">${esc(ip)}:${P.camera}</code></td><td class="l">${cam.ip ? esc(cam.ip + ":" + cam.port) + (isSim(cam.ip) ? " <span class='faint small'>(simulator)</span>" : "") : "–"}</td><td class="l">${cam.state === "missing" ? stc("faint", "off") : stc(stLv(cam.state), ST_TXT[cam.state])}</td></tr></table>`;
+  h += `<p class="small muted" style="margin:0.6rem 0 0">Windows laptop firewall: allow inbound UDP ${P.unity} for Unity. The Pi answers each ESP32 at the port the sample came from (firmware: 41001).</p>`;
+  setHTML("setupTable", h);
+  const uh = unityHost || "<unity-laptop-ip>";
+  let g = `<ol class="steps">
+    <li><b>On the Pi:</b> use <b>Pi program</b> above, or start pi_node in a terminal, one <code class="code">--controller ID:SLOT:PERSON:HAND</code> per controller (PERSON 0 = no camera).
+      <pre class="cmd">./build/pi_node --unity-host ${esc(uh)} --controller 1:1:1:R --controller 2:2:0:R</pre>
+      ${node.running ? `<div class="small muted" style="margin-top:0.3rem">Running now: <span class="mono">${esc(node.cmdline)}</span></div>` : `<div class="small bad" style="margin-top:0.3rem">Not running right now.</div>`}</li>
+    <li><b>On the Unity laptop:</b> start Unity (listens on UDP ${P.unity}, answers to <code class="code">${esc(ip)}:${P.pi_unity}</code>). To test without Unity:
+      <pre class="cmd">python tools/fake_unity.py --hit-every 2</pre></li>
+    <li><b>Controllers:</b> set <code class="code">APP_RECEIVER_IPV4 = ${esc(ip)}</code> in the firmware's app_config.h and switch them on. To test without hardware:
+      <pre class="cmd">python tools/fake_controller.py --pi-host ${esc(ip)} --ids 1,2</pre></li>
+    <li><b>Camera (optional):</b> the camera laptop sends to <code class="code">${esc(ip)}:${P.camera}</code>. Simulated:
+      <pre class="cmd">python tools/fake_camera.py --pi-host ${esc(ip)} --rate 30</pre></li>
+    <li>Watch the <a href="#overview" style="color:var(--info)">Overview</a> until the traffic light is green. Use Menu &gt; Reset before a measurement and Menu &gt; Export afterwards.</li></ol>`;
+  setHTML("howto", g);
+}
+function renderHost() {
+  const sys = S.sys || {}, node = sys.pi_node || {}, cap = sys.capture || {}, dash = sys.dashboard || {}, capIf = cap.ifaces || {};
+  let h = `<div><div class="tablewrap"><table><tr><th>Interface</th><th>IPv4</th><th>netmask</th><th>state</th><th>captured</th></tr>`;
+  for (const i of sys.interfaces || []) h += `<tr><td>${esc(i.name)}${i.name === sys.default_iface ? " <span class='faint small'>(default)</span>" : ""}</td><td>${esc(i.ip || "–")}</td><td>${esc(i.netmask || "–")}</td><td class="${i.up ? "good" : "faint"}">${i.up ? "up" : "down"}</td><td>${fint(capIf[i.name] || 0)}</td></tr>`;
+  h += `</table></div>`;
+  for (const w of sys.wifi || []) h += `<div class="small muted" style="margin-top:0.4rem">Wi-Fi ${esc(w.iface)}: link ${esc(w.link)} · signal ${esc(w.level_dbm)} dBm</div>`;
+  h += `</div><div style="margin-top:0.8rem">`;
+  const rows = [];
+  if (node.running) {
+    const cfg = node.config || {};
+    rows.push(["pi_node", `pid ${node.pid} · nice ${node.nice} · ${node.cpu_pct ?? "–"} % CPU · ${fint(node.rss_kb)} kB`]);
+    rows.push(["Controllers in pi_node", Object.entries(cfg.controllers || {}).map(([id, c]) => `${id}: slot ${c.slot}, person ${c.person}, ${c.hand}`).join(" · ") || "–"]);
+    rows.push(["Pi timeout / cue cutoff", `${fms(cfg.result_timeout_ms)} / ${fms(cfg.cue_cutoff_ms)}`]);
+  } else rows.push(["pi_node", `<span class="bad">not running</span>`]);
+  rows.push(["Dashboard", `pid ${dash.pid} · nice ${dash.nice} · ${dash.cpu_pct ?? "–"} % CPU · ${fint(dash.rss_kb)} kB`]);
+  rows.push(["Packet capture", `${fint(cap.packets)} packets · kernel drops ${fint(cap.drops)} · loopback copies skipped ${fint(cap.skipped_loopback_out)}`]);
+  rows.push(["Host", `${esc(sys.hostname)} · ${sys.cpus} CPUs · ${fint((sys.mem_mb || {}).MemAvailable)} MB free${sys.throttled ? " · throttled " + esc(sys.throttled) : ""}`]);
+  h += `<div class="kv" style="grid-template-columns:auto minmax(0,1fr)">` + rows.map(([k, v]) => `<span class="k">${k}</span><span class="v wrap">${v}</span>`).join("") + `</div>`;
+  if (node.running) h += `<div class="summaryline" style="margin-top:0.5rem">${esc(node.cmdline)}</div>`;
+  h += `</div>`;
+  setHTML("host", h);
+}
+
+// ================================================================== timing tab (1 Hz)
+function pickLegs() { return ST && ST.legs ? (ST.legs[scope] || ST.legs.all) : null; }
+function renderStats() {
+  if (tab === "overview") renderKpis();
+  if (tab !== "timing") return;
+  const scopes = ["all", ...Object.keys(ST.legs).filter((k) => k !== "all").sort((a, b) => a - b)];
+  if (!scopes.includes(scope)) scope = "all";
+  setHTML("scopeSeg", scopes.map((s) => `<button type="button" data-s="${s}" class="${s === scope ? "on" : ""}">${s === "all" ? "All controllers" : "Controller " + s}</button>`).join(""));
+  for (const b of document.querySelectorAll("#winSeg button")) b.classList.toggle("on", b.dataset.w === win);
+  setHTML("seriesSeg", ["total", "unity_rtt", "pi_in", "pi_out"].map((l) => `<button type="button" data-l="${l}" class="${l === seriesLeg ? "on" : ""}">${LEG[l].name}</button>`).join(""));
+  for (const e of document.querySelectorAll(".cfgT")) e.textContent = fn(cfgT());
+  for (const e of document.querySelectorAll(".cfgE")) e.textContent = fn(cfgE());
+  const legs = pickLegs(); if (!legs) return;
+  const g = (leg) => (legs[leg] || {})[win] || {};
+  const T = g("total"), U = g("unity_rtt"), I = g("pi_in"), O = g("pi_out");
+  const wtxt = (win === "recent" ? "last 10 s" : "since reset") + " · " + (scope === "all" ? "all controllers" : "controller " + scope);
+  $("budSub").textContent = wtxt; $("legSub").textContent = wtxt;
+  renderBudget(T);
+  renderPerCtrl();
+  // where the time goes
+  const parts = [["pi_in", I.p50], ["unity_rtt", U.p50], ["pi_out", O.p50]];
+  const sum = parts.reduce((a, p) => a + (p[1] || 0), 0);
+  setHTML("where", stack(parts.map(([k, v]) => [LEG[k].name, v, LEG[k].col, k]), sum) + `<div class="small faint" style="margin-top:0.4rem">Typical values of each leg do not add up exactly to the typical total.</div>`);
+  const det = (ST.detail[scope] || ST.detail.all || {});
+  const dparts = Object.keys(DETAIL).map((k) => [DETAIL[k][0], ((det[k] || {})[win] || {}).p50, DETAIL[k][1], k]);
+  setHTML("inside", stack(dparts, dparts.reduce((a, p) => a + (p[1] || 0), 0)));
+  renderLegTable(legs, det);
+  renderHists(legs);
+  drawSeries();
+}
+function stack(parts, sum) {
+  if (!sum) return `<div class="muted small">No data yet.</div>`;
+  const bar = `<div class="stackbar">` + parts.map(([n, v, c]) => `<div style="flex-grow:${Math.max(0.002, (v || 0) / sum)};background:${c}" title="${esc(n)} ${fms(v)}">${(v || 0) / sum > 0.14 ? fn(v) : ""}</div>`).join("") + `</div>`;
+  const lg = `<div class="stacklg">` + parts.map(([n, v, c, k]) => `<i class="sw" style="background:${c}"></i><span>${esc(n)}${info(k)}</span><span class="v">${fms(v)}</span><span class="p">${Math.round(100 * (v || 0) / sum)} %</span>`).join("") + `</div>`;
+  return bar + lg;
+}
+function renderBudget(T) {
+  const Tm = cfgT(), E = cfgE();
+  if (!T.n) { setHTML("budget", `<div class="muted">No completed transactions in this window yet.</div>`); return; }
+  const scale = Math.max(60, Math.min(120, Math.ceil(((T.max || 0) * 1.05) / 10) * 10));
+  const X = (v) => (100 * Math.min(v, scale) / scale).toFixed(2) + "%";
+  const rows = [["Typical", "p50", T.p50], ["95 of 100 faster", "p95", T.p95], ["99 of 100 faster", "p99", T.p99], ["Slowest", "max", T.max]];
+  let h = `<div class="bud"><div class="brow" style="min-height:1.6rem"><span></span><span></span><span></span></div>`;
+  for (const [lab, k, v] of rows) {
+    const lv = latLv(v);
+    h += `<div class="brow"><span class="bl">${lab}<small>${k}</small>${info(k)}</span><span class="trk"><span class="bar" style="width:${X(v || 0)};background:${LVCOL[lv]}${v > scale ? ";border-right:3px solid #fff" : ""}"></span></span><span class="bv ${lv}">${fms(v)}</span></div>`;
+  }
+  h += `<div class="brow"><span></span><div class="axis">`;
+  for (let v = 0; v <= scale; v += scale > 60 ? 20 : 10) h += `<span style="left:${X(v)}">${v}</span>`;
+  h += `</div><span class="faint small" style="font-family:var(--mono)">ms</span></div>`;
+  // overlay: zones and the two deadline markers; the Pi timeout label sits left of its line, the ESP32 label right of its line
+  h += `<div class="overlay"><div class="zone" style="left:${X(Tm)};width:calc(${X(E)} - ${X(Tm)});background:color-mix(in srgb, var(--warn) 10%, transparent)"></div><div class="zone" style="left:${X(E)};right:0;background:color-mix(in srgb, var(--bad) 10%, transparent)"></div>
+    <div class="mk" style="left:${X(Tm)};border-color:var(--warn)"></div><div class="ml left warn" style="left:${X(Tm)}">Pi gives up: ${fn(Tm)} ms</div>
+    <div class="mk" style="left:${X(E)};border-color:var(--bad)"></div><div class="ml right bad" style="left:${X(E)}">ESP32 drops: ${fn(E)} ms</div></div></div>`;
+  h += `<div class="small muted" style="margin-top:0.6rem">${fint(T.n)} replies · ${fint(T.over_pi)} later than ${fn(Tm)} ms · ${fint(T.over_esp)} later than ${fn(E)} ms</div>`;
+  setHTML("budget", h);
+}
+function renderPerCtrl() {
+  const ids = Object.keys(ST.legs).filter((k) => k !== "all").sort((a, b) => a - b);
+  if (ids.length < 2) { setHTML("perCtrl", ""); return; }
+  let h = `<div class="h3" style="margin-top:1rem">Per controller<span class="sub">&nbsp;round trip at the Pi, ${win === "recent" ? "last 10 s" : "since reset"}</span></div><div class="tablewrap"><table><tr><th>Controller</th><th>typical<small>p50</small></th><th>99 of 100<small>p99</small></th><th>slowest<small>max</small></th><th>in time<small>&lt; ${fn(cfgT())} ms</small></th></tr>`;
+  for (const id of ids) {
+    const t = ((ST.legs[id] || {}).total || {})[win] || {};
+    const pct = t.n ? 100 * (t.n - (t.over_pi || 0)) / t.n : null;
+    const lc = (v) => { const lv = latLv(v); return lv === "good" || lv === "none" ? "" : "lat " + lv; };
+    h += `<tr><td>Controller ${id}</td><td class="${lc(t.p50)}">${fms(t.p50)}</td><td class="${lc(t.p99)}">${fms(t.p99)}</td><td class="${lc(t.max)}">${fms(t.max)}</td><td class="${pct === null ? "" : pct >= 99 ? "good" : pct >= 95 ? "warn" : "bad"}">${fpct(pct)}</td></tr>`;
+  }
+  setHTML("perCtrl", h + `</table></div>`);
+}
+function renderLegTable(legs, det) {
+  const more = $("moreCols").checked, T = fn(cfgT()), E = fn(cfgE());
+  const hd = (lab, k, tip) => `<th>${lab}<small>${k}${info(tip)}</small></th>`;
+  let h = `<tr><th class="l">Leg</th>` + hd("typical", "p50", "p50") + hd("95 of 100 faster", "p95", "p95") + hd("99 of 100 faster", "p99", "p99") + hd("slowest", "max", "max")
+    + hd(`over ${T} ms`, "Pi timeout", "over_pi") + hd(`over ${E} ms`, "ESP32 expiry", "over_esp")
+    + (more ? hd("count", "n", "n") + hd("fastest", "min", "min") + hd("average", "mean", "mean") : "") + `</tr>`;
+  const cell = (v, lat) => { const lv = lat ? latLv(v) : "good"; return `<td class="${lv === "good" || lv === "none" ? "" : "lat " + lv}">${fms(v)}</td>`; };
+  const row = (name, tip, s, opts = {}) => `<tr class="${opts.sub ? "sub" : ""}"><td>${opts.col ? `<i class="swd" style="background:${opts.col}"></i>` : ""}${esc(name)}${tip ? info(tip) : ""}</td>`
+    + cell(s.p50, opts.lat) + cell(s.p95, opts.lat) + cell(s.p99, opts.lat) + cell(s.max, opts.lat)
+    + (opts.link ? `<td class="faint">–</td><td class="faint">–</td>` : `<td class="${s.over_pi ? "bad" : ""}">${fint(s.over_pi)}</td><td class="${s.over_esp ? "bad" : ""}">${fint(s.over_esp)}</td>`)
+    + (more ? `<td>${fint(s.n)}</td>${cell(s.min)}${cell(s.mean, opts.lat)}` : "") + `</tr>`;
+  const g = (leg) => (legs[leg] || {})[win] || {}, dg = (k) => (det[k] || {})[win] || {};
+  h += row(LEG.total.name + " (total)", "total", g("total"), { col: LEG.total.col, lat: true });
+  h += row("Pi in", "pi_in", g("pi_in"), { col: COL.cin, lat: true });
+  for (const k of ["pi_wake", "pi_fuse", "pi_send"]) h += row(DETAIL[k][0], k, dg(k), { sub: true });
+  h += row("Unity round trip", "unity_rtt", g("unity_rtt"), { col: COL.res, lat: true });
+  h += row("Pi out", "pi_out", g("pi_out"), { col: COL.fb, lat: true });
+  for (const k of ["out_proc", "out_send"]) h += row(DETAIL[k][0], k, dg(k), { sub: true });
+  const link = ST.link || {}, ids = Object.keys(link).filter((cid) => scope === "all" || scope === cid);
+  if (ids.length) {
+    h += `<tr class="sep"><td colspan="${more ? 10 : 7}">Wi-Fi from each controller (measured at the Pi)</td></tr>`;
+    for (const cid of ids) {
+      const l = link[cid];
+      h += row(`Controller ${cid}: gap between samples`, "ia", (l.ia || {})[win] || {}, { link: true });
+      h += row(`Controller ${cid}: delay variation (relative)`, "owd", (l.owd || {})[win] || {}, { link: true, sub: true });
+    }
+  }
+  setHTML("legTable", h);
+}
+function renderHists(legs) {
+  const hs = $("hists");
+  if (!hs.dataset.built) {
+    hs.innerHTML = ["total", "unity_rtt", "pi_in", "pi_out"].map((l) => `<div class="hist"><div class="ht"><i class="swd" style="background:${LEG[l].col}"></i>${LEG[l].name}${info(l)}</div><canvas id="h_${l}"></canvas></div>`).join("");
+    hs.dataset.built = "1";
+  }
+  for (const l of ["total", "unity_rtt", "pi_in", "pi_out"]) drawHist($("h_" + l), legs[l]);
+}
+function drawHist(c, d) {
+  const [ctx, w, h] = fitCanvas(c); ctx.clearRect(0, 0, w, h);
+  const per = S.config.hist_per_decade, lmin = S.config.hist_log_min, L0 = -2, L1 = 2.3, fs = Math.max(12, Math.round(rootPx() * 0.86));
+  const X = (lg) => 6 + (w - 12) * (lg - L0) / (L1 - L0), base = h - fs - 8;
+  ctx.font = `${fs}px ui-monospace, Menlo, Consolas, monospace`; ctx.fillStyle = COL.dim; ctx.textAlign = "center";
+  for (let e = L0; e <= 2; e++) { ctx.fillStyle = COL.line; ctx.fillRect(X(e), base, 1, 4); ctx.fillStyle = COL.faint; ctx.fillText((e < 0 ? (10 ** e).toFixed(-e) : String(10 ** e)) + (e === 2 ? " ms" : ""), Math.min(X(e), w - 24), h - 3); }
+  ctx.fillStyle = COL.line; ctx.fillRect(6, base, w - 12, 1);
+  const xt = X(Math.log10(cfgT())); ctx.fillStyle = rgba(COL.bad, 0.8); ctx.fillRect(xt, 4, 1.5, base - 4);
+  if (!d || !d.hist || !d.hist.c.length) { ctx.fillStyle = COL.dim; ctx.textAlign = "center"; ctx.fillText("no data yet", w / 2, base / 2); return; }
+  const H = d.hist, peak = Math.max(...H.c), bw = (w - 12) / ((L1 - L0) * per);
+  for (let i = 0; i < H.c.length; i++) {
+    if (!H.c[i]) continue;
+    const lg = (H.b0 + i) / per + lmin; if (lg < L0 || lg > L1) continue;
+    const bh = (base - 30) * Math.sqrt(H.c[i] / peak), msv = 10 ** (lg + 0.5 / per);
+    ctx.fillStyle = latHue(msv, 0.8); ctx.fillRect(X(lg), base - bh, Math.max(1, bw - 0.6), bh);
+  }
+  const r = d.recent || {};
+  [[r.p50, COL.total, 2], [r.p99, COL.warn, 2 + fs + 2]].forEach(([v, cc, y]) => {
+    if (!isNum(v) || v <= 0) return; const x = X(Math.log10(v));
+    ctx.strokeStyle = cc; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(x, y + fs); ctx.lineTo(x, base); ctx.stroke(); ctx.setLineDash([]);
+    const t = fms(v), tw = ctx.measureText(t).width, left = x + 4 + tw > w - 4;
+    ctx.fillStyle = cc; ctx.textAlign = left ? "right" : "left"; ctx.fillText(t, left ? x - 4 : x + 4, y + fs - 2);
+  });
+}
+function drawSeries() {
+  const [ctx, w, h] = fitCanvas($("series")); ctx.clearRect(0, 0, w, h);
+  const now = S ? S.t : Date.now(), t0 = now - 120000, fs = Math.max(12, Math.round(rootPx() * 0.86));
+  const padL = 52, padR = 150, padT = 10, padB = fs + 10, L0 = -2, L1 = 2;
+  const X = (t) => padL + (w - padL - padR) * (t - t0) / 120000;
+  const Y = (v) => padT + (h - padT - padB) * (1 - (Math.log10(Math.max(v, 0.01)) - L0) / (L1 - L0));
+  ctx.font = `${fs}px ui-monospace, Menlo, Consolas, monospace`; ctx.textAlign = "right";
+  for (let e = L0; e <= L1; e++) for (const m of [1, 2, 5]) {
+    const v = m * 10 ** e; if (Math.log10(v) > L1) continue;
+    ctx.fillStyle = m === 1 ? COL.line : COL.line2; ctx.fillRect(padL, Y(v), w - padL - padR, 1);
+    if (m === 1) { ctx.fillStyle = COL.faint; ctx.fillText((v >= 1 ? String(v) : v.toFixed(-e)) + (e === L1 ? " ms" : ""), padL - 6, Y(v) + 4); }
+  }
+  ctx.textAlign = "center"; ctx.fillStyle = COL.faint;
+  for (let s = 0; s <= 120; s += 20) ctx.fillText(s === 0 ? "now" : "-" + s + " s", X(now - s * 1000), h - 4);
+  // deadline lines: 50 ms label above its line, 40 ms label below its line, so they never overlap
+  ctx.textAlign = "left";
+  for (const [v, c, lab, below] of [[cfgT(), COL.warn, `Pi gives up ${fn(cfgT())} ms`, true], [cfgE(), COL.bad, `ESP32 drops ${fn(cfgE())} ms`, false]]) {
+    ctx.strokeStyle = c; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(padL, Y(v)); ctx.lineTo(w - padR, Y(v)); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = c; ctx.fillText(lab, w - padR + 6, below ? Y(v) + fs : Y(v) - 3);
+  }
+  const scopes = Object.keys(SERIES).filter((k) => k !== "camera" && k !== "all").sort((a, b) => a - b);
+  const palette = [COL.total, COL.cin, COL.res, COL.st, COL.fb, COL.ri, COL.cam];
+  const key = [];
+  ["all", ...scopes].forEach((sc, li) => {
+    if (scope !== "all" && sc !== scope) return;
+    const m = (SERIES[sc] || {})[seriesLeg]; if (!m) return;
+    const col = palette[li % palette.length]; key.push([sc, col]);
+    const pts = [...m.values()].filter((p) => p[0] >= t0).sort((a, b) => a[0] - b[0]);
+    for (const [idx, dash, width] of [[1, [], 2], [2, [5, 4], 1.3]]) {
+      ctx.strokeStyle = col; ctx.lineWidth = width; ctx.setLineDash(dash); ctx.beginPath(); let pen = false;
+      for (const p of pts) { if (p[idx] === null) { pen = false; continue; } const x = X(p[0]), y = Y(p[idx]); if (!pen) { ctx.moveTo(x, y); pen = true; } else ctx.lineTo(x, y); }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]); ctx.fillStyle = col; ctx.globalAlpha = 0.6;
+    for (const p of pts) if (p[3] !== null) ctx.fillRect(X(p[0]) - 1, Y(p[3]) - 1, 2.5, 2.5);
+    ctx.globalAlpha = 1;
+  });
+  setHTML("seriesKey", key.map(([sc, col]) => `<span><i class="ln" style="border-color:${col}"></i>${sc === "all" ? "all controllers" : "controller " + sc}</span>`).join("")
+    + `<span>solid = typical · dashed = 99 of 100 faster · dots = slowest · ${esc(LEG[seriesLeg].name)}, log scale</span>`);
+}
+
+// ================================================================== messages tab
+const TAIL_TYPES = { controller_input: "var(--cin)", racket_input: "var(--ri)", input_result: "var(--res)", feedback_result: "var(--fb)", pi_status: "var(--st)", skeleton_frame: "var(--cam)", frame_status: "var(--cam)", icmp: "var(--bad)" };
+const tailOn = {}; for (const k of Object.keys(TAIL_TYPES)) tailOn[k] = true;
+$("tailTypes").innerHTML = Object.entries(TAIL_TYPES).map(([k, c]) => `<label class="tg"><input type="checkbox" data-t="${k}" checked><span style="color:${c}">${k}</span></label>`).join(" ");
+function fmtTime(t, us) { const d = new Date(t); return d.toTimeString().slice(0, 8) + "." + String(d.getMilliseconds()).padStart(3, "0") + String(us).padStart(3, "0"); }
+function addTail(rows) {
+  if (!rows.length) return;
+  if (!tailLive) { tailSkipped += rows.length; $("tailInfo").textContent = `paused, ${fint(tailSkipped)} new messages not shown`; return; }
+  const box = $("tail"), filt = $("tailFilter").value.trim().toLowerCase(), frag = document.createDocumentFragment();
+  for (const r of rows) {
+    const base = r.k.replace("?", "");
+    if (tailOn[base] === false) continue;
+    const txt = Object.entries(r.f).map(([k, v]) => `${k}=${Array.isArray(v) ? "[" + v.join(",") + "]" : v}`).join(" ");
+    if (filt && !filt.split(/\s+/).every((w) => `${r.k} ${r.s} ${r.d} ${txt}`.toLowerCase().includes(w))) continue;
+    const div = document.createElement("div");
+    div.className = "tr lv" + r.lv;
+    div.innerHTML = `<span class="faint">${fmtTime(r.t, r.us)}</span><span class="mt" style="color:${TAIL_TYPES[base] || "var(--dim)"}">${esc(r.k)}</span><span class="muted">${esc(r.s)} &rarr; ${esc(r.d)}</span><span class="f">${Object.entries(r.f).map(([k, v]) => `<em>${esc(k)}=</em>${esc(Array.isArray(v) ? "[" + v.join(", ") + "]" : v)}`).join("  ")}</span>`;
+    frag.prepend(div);
+  }
+  box.prepend(frag);
+  while (box.childElementCount > 300) box.lastElementChild.remove();
+}
+const CATALOG = [
+  ["ESP32 (port 41001)", "Pi", "UDP 41000", "controller_input", "motion.v03", "200 per s per controller", "transaction{controller_id, session_id(16 B), request_seq}, sample_id, t0_us, capture{value_us}, specific_force_m_s2, angular_velocity_rad_s, sensor_saturated, battery_millivolts"],
+  ["Pi (port 41000)", "ESP32 sender", "its source port (41001)", "feedback_result", "motion.v03", "exactly one per sample", "transaction, outcome (HIT/MISS/TIMEOUT/INVALID_INPUT/OVERLOADED/INTERNAL_ERROR...), committed, cue{kind, cue_id, electrical_eligible}, reason, simulation_tick"],
+  ["Camera laptop", "Pi", "UDP 41020", "skeleton_frame", "motion.v03 (optional)", "about 30 per s per person", "frame_id, person_id, capture{value_us}, processing_complete_us, image size, joints[] (COCO index, x/y normalized, score)"],
+  ["Camera laptop", "Pi", "UDP 41020", "frame_status", "motion.v03 (optional)", "one per frame", "frame_id, person_ids, frames_dropped_total, camera_ready"],
+  ["Pi (port 41051)", "Unity laptop", "UDP 41050", "racket_input", "motion.v04 (proposed)", "one per controller sample", "identity{pi_session_id, controller_id, controller_boot_session, request_sequence, sample_id, player_slot}, capture_pi_us, fusion_pi_us, grip_position_m + position_valid, orientation + orientation_valid, angular_velocity, quality, serve_candidate, gesture_id"],
+  ["Pi (port 41051)", "Unity laptop", "UDP 41050", "pi_status", "motion.v04 (proposed)", "10 per s", "pi_session_id, camera_connected, controllers[]{connected, last_sample_age_ms, samples_per_s}, inputs_sent, results_accepted, timeouts, feedback_routed, replies_sent"],
+  ["Unity laptop", "Pi", "UDP 41051", "input_result", "motion.v04 (proposed)", "exactly one per racket_input, within 40 ms", "identity (copied), gesture_id, unity_session_id, unity_tick, disposition (APPLIED_NO_CONTACT/HIT/COMPLETED_MISS/INVALID_INPUT/TECHNICAL_FAILURE), contact_id, serve, feedback_eligible"],
+];
+$("catalog").innerHTML = `<tr><th class="l">From</th><th class="l">To</th><th class="l">Port</th><th class="l">Message</th><th class="l">Format</th><th class="l">How often</th><th class="l">Main fields</th></tr>` +
+  CATALOG.map((r) => `<tr><td>${esc(r[0])}</td><td class="l">${esc(r[1])}</td><td class="l">${esc(r[2])}</td><td class="l mono" style="color:${TAIL_TYPES[r[3]]}">${esc(r[3])}</td><td class="l">${esc(r[4])}</td><td class="l wrap">${esc(r[5])}</td><td class="l wrap muted small" style="min-width:18rem">${esc(r[6])}</td></tr>`).join("") +
+  `<tr><td colspan="7" class="l wrap faint small">One Protobuf Envelope per UDP datagram, at most 1200 bytes. v0.4 is a physics sub-team proposal, to be confirmed by the game team. No clock sync between devices.</td></tr>`;
+
+// ================================================================== UI events
+document.addEventListener("click", (e) => {
+  const pb = e.target.closest("[data-pop]");
+  for (const p of document.querySelectorAll(".pop.open")) if (!pb || p.id !== pb.dataset.pop) { if (!p.contains(e.target) || e.target.closest("a,button")) p.classList.remove("open"); }
+  if (pb) { $(pb.dataset.pop).classList.toggle("open"); return; }
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.s) { scope = b.dataset.s; if (ST) renderStats(); }
+  else if (b.dataset.w) { win = b.dataset.w; store.set("win", win); if (ST) renderStats(); }
+  else if (b.dataset.l) { seriesLeg = b.dataset.l; if (ST) renderStats(); }
+  else if (b.dataset.fx) setFx(b.dataset.fx);
+  else if (b.dataset.themeSet) setTheme(b.dataset.themeSet);
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") for (const p of document.querySelectorAll(".pop.open")) p.classList.remove("open"); });
+$("moreCols").addEventListener("change", () => { if (ST) renderStats(); });
+$("btnReset").onclick = () => {
+  if (!confirm("Reset all statistics? Known devices stay.")) return;
+  fetch("/api/reset", { method: "POST", headers: { "X-Motion-Dashboard": "1" } }).then(() => { for (const k of Object.keys(SERIES)) delete SERIES[k]; $("tail").innerHTML = ""; });
+};
+$("btnTail").onclick = () => { tailLive = !tailLive; tailSkipped = 0; $("btnTail").textContent = tailLive ? "Pause" : "Resume"; $("tailInfo").textContent = tailLive ? "" : "paused"; };
+$("tailTypes").addEventListener("change", (e) => { if (e.target.dataset.t) tailOn[e.target.dataset.t] = e.target.checked; });
+$("btnPause").onclick = () => { const p = FX.togglePause(); $("btnPause").textContent = p ? "Resume" : "Pause"; };
+$("explain").open = store.get("explain", "1") === "1";
+$("explain").addEventListener("toggle", () => store.set("explain", $("explain").open ? "1" : "0"));
+function setTheme(t) {
+  if (t === "dark") document.documentElement.dataset.theme = "dark"; else delete document.documentElement.dataset.theme;
+  store.set("theme", t === "dark" ? "dark" : "light");
+  for (const b of document.querySelectorAll("#themeSeg button")) b.classList.toggle("on", b.dataset.themeSet === (t === "dark" ? "dark" : "light"));
+  loadTheme(); htmlCache.clear();
+  if (S) { renderTick(true); if (ST) renderStats(); }
+}
+function setFx(m) { FX.mode(m); store.set("fx", m); for (const b of document.querySelectorAll("#fxSeg button")) b.classList.toggle("on", b.dataset.fx === m); }
+// percentile demo: 100 sorted values with a long tail
+function drawPctDemo() {
+  const vals = []; for (let i = 0; i < 100; i++) { const q = (i + 0.5) / 100; vals.push(4 + 6 * q + (q > 0.9 ? 1600 * (q - 0.9) ** 2 : 0)); }
+  const mx = vals[99], bw = 4, hl = [49, 94, 98, 99];
+  $("pctDemo").innerHTML = vals.map((v, i) => { const hh = 78 * v / mx; return `<rect x="${i * bw}" y="${(80 - hh).toFixed(1)}" width="${bw - 1}" height="${hh.toFixed(1)}" fill="${hl.includes(i) ? "var(--text)" : "var(--none)"}"/>`; }).join("");
+  // labels in HTML (not stretched with the bars), on separate lines so they never overlap
+  const pos = (i) => (100 * (i + 0.5) / 100).toFixed(1) + "%";
+  $("pctLbl").innerHTML = `<span class="pl" style="left:${pos(49)};top:92px;transform:translateX(-50%)"><b>typical</b> = 50th (p50)</span>`
+    + `<span class="pl" style="right:calc(100% - ${pos(94)});top:92px">95th (p95)</span>`
+    + `<span class="pl" style="right:calc(100% - ${pos(98)});top:106px">99th (p99)</span>`
+    + `<span class="pl" style="right:0;top:0"><b>slowest</b> (max)</span>`;
+}
+drawPctDemo();
+
+// ================================================================== FLOW (canvas)
+const FX = (() => {
+  const canvas = $("flow");
+  let ctx, W = 800, H = 400, fs = 12;
+  const nodes = { pi: { kind: "pi", x: 0, y: 0, r: 34 }, unity: { kind: "unity", x: 0, y: 0, r: 30 }, camera: { kind: "camera", x: 0, y: 0, r: 15 } };
+  const ctrl = new Map();
+  let links = [], dots = [], comets = [], rings = [], sparks = [], floats = [];
+  let mode = "calm", paused = false, shown = true, lastT = performance.now(), frameN = 0, shake = 0, spin = 0, hover = null;
+  const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const sprites = new Map();
+  function glow(color, size) {
+    const key = color + size + DARK; let s = sprites.get(key); if (s) return s;
+    s = document.createElement("canvas"); s.width = s.height = size * 2; const g = s.getContext("2d");
+    const grd = g.createRadialGradient(size, size, 0, size, size, size);
+    grd.addColorStop(0, DARK ? "rgba(255,255,255,0.9)" : color); grd.addColorStop(0.2, color); grd.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = grd; g.fillRect(0, 0, size * 2, size * 2); sprites.set(key, s); return s;
+  }
+  function resize() { [ctx, W, H] = fitCanvas(canvas); fs = Math.max(12, Math.round(rootPx() * 0.9)); layout(); }
+  function layout() {
+    // controllers: one column, each gets a slot tall enough for the node plus three label lines
+    const ids = [...ctrl.keys()].sort((a, b) => a - b), n = Math.max(1, ids.length);
+    const lab = 3 * (fs + 3) + 6, slot = (H - 12) / n, r = Math.max(11, Math.min(24, (slot - lab - 8) / 2));
+    const cx = Math.max(70, W * 0.12);
+    ids.forEach((id, i) => { const nd = ctrl.get(id); nd.r = r; nd.x = cx; nd.y = 6 + slot * i + (slot - (2 * r + lab)) / 2 + r; });
+    const pr = Math.max(24, Math.min(36, H * 0.085));
+    Object.assign(nodes.pi, { r: pr, x: W * 0.47, y: H * 0.48 });
+    Object.assign(nodes.unity, { r: pr * 0.92, x: W - Math.max(90, W * 0.14), y: H * 0.48 });
+    Object.assign(nodes.camera, { r: Math.max(12, pr * 0.45), x: W * 0.47, y: H - Math.max(12, pr * 0.45) - 10 });
+  }
+  function curve(a, b, bend) {
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+    return { a, b, cx: (a.x + b.x) / 2 + nx * bend * len, cy: (a.y + b.y) / 2 + ny * bend * len };
+  }
+  function qp(c, t) { const u = 1 - t; return [u * u * c.a.x + 2 * u * t * c.cx + t * t * c.b.x, u * u * c.a.y + 2 * u * t * c.cy + t * t * c.b.y]; }
+  function link(id, from, to, color, bend, width) {
+    let l = links.find((x) => x.id === id);
+    if (!l) { l = { id, acc: Math.random(), rate: 0 }; links.push(l); }
+    Object.assign(l, { from, to, color, bend, width }); l.seen = true; return l;
+  }
+  function sync(s) {
+    const d = s.devices, ids = new Set(d.controllers.map((c) => c.id));
+    let relayout = false;
+    for (const id of [...ctrl.keys()]) if (!ids.has(id)) { ctrl.delete(id); relayout = true; }
+    for (const c of d.controllers) if (!ctrl.has(c.id)) { ctrl.set(c.id, { kind: "ctrl", id: c.id, x: 0, y: 0, r: 20 }); relayout = true; }
+    if (relayout) layout();
+    for (const l of links) l.seen = false;
+    for (const c of d.controllers) {
+      const nd = ctrl.get(c.id); nd.info = c; nd.state = c.state;
+      link("in" + c.id, nd, nodes.pi, COL.cin, 0.06, 2).rate = c.state === "connected" ? c.rate : 0;
+      link("fb" + c.id, nodes.pi, nd, COL.fb, 0.06, 2).rate = c.fb_rate;
+    }
+    const u = d.unity;
+    nodes.unity.info = u; nodes.unity.state = u.not_answering ? "down" : u.state;
+    link("ri", nodes.pi, nodes.unity, COL.ri, 0.2, 2.2).rate = u.rate_in;
+    link("res", nodes.unity, nodes.pi, COL.res, 0.2, 2.2).rate = u.rate_out;
+    if (mode === "show") link("st", nodes.pi, nodes.unity, COL.st, 0.42, 1).rate = d.pi.status_rate;
+    nodes.camera.info = d.camera; nodes.camera.state = d.camera.state;
+    link("cam", nodes.camera, nodes.pi, COL.cam, 0, 1.6).rate = s.rates.camera_datagrams || 0;
+    links = links.filter((l) => l.seen);
+    const sys = s.sys || {};
+    nodes.pi.info = { node: sys.pi_node || {}, ip: sys.primary_ip, status: d.pi, udp: s.rates.udp };
+    nodes.pi.state = sys.pi_node && !sys.pi_node.running ? "missing" : "connected";
+  }
+  // fixed event slot below/above each node: never floats into other labels
+  function flag(nd, text, color, life = 1.6) { nd.flag = { text, color, t: 0, life }; }
+  function ring(nd, color, r1 = 2, life = 0.8, width = 1.5) { if (rings.length < 40) rings.push({ x: nd.x, y: nd.y, r0: nd.r, r1: nd.r * r1, life, t: 0, color, width }); }
+  function burst(x, y, color, n, speed) { if (mode !== "show") return; for (let i = 0; i < n && sparks.length < 600; i++) { const a = Math.random() * Math.PI * 2, v = speed * (0.3 + Math.random()); sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.6 + Math.random() * 0.6, t: 0, color }); } }
+  function float(x, y, text, color, size) { if (mode === "show" && floats.length < 12) floats.push({ x, y, text, color, t: 0, life: 1.3, size }); }
+  function event(ev) {
+    if (paused || !shown) return;
+    const show = mode === "show";
+    if (ev.k === "tx") {
+      const nd = ctrl.get(ev.c); if (!nd || comets.length >= (show ? 60 : 4)) return;
+      const total = ev.d ? ev.d[3] : null, special = !!ev.cue || !["MISS", "HIT"].includes(ev.o);
+      comets.push({ nd, ev, stage: 0, t: 0, color: latHue(total, 1), total, trail: [], special, size: show ? (special ? 12 : 8) : (special ? 5 : 3.5) });
+    } else if (ev.k === "serve") {
+      const nd = ctrl.get(ev.c); if (!nd) return;
+      flag(nd, "serve", COL.st); ring(nd, COL.st, show ? 3 : 1.8, 1, show ? 3 : 1.5);
+      if (show) float(nd.x + nd.r + 40, nd.y - nd.r, "SERVE g" + ev.g, COL.st, 16);
+    } else if (ev.k === "restart") {
+      const nd = ev.dev === "controller" ? ctrl.get(ev.c) : ev.dev === "unity" ? nodes.unity : nodes.pi; if (!nd) return;
+      flag(nd, ev.dev === "controller" ? "rebooted" : "new session", COL.info, 3); ring(nd, COL.info, 2.5, 1.2, 2); burst(nd.x, nd.y, rgba(COL.info, 1), 30, 200);
+    } else if (ev.k === "gap") {
+      const nd = ctrl.get(ev.c); if (!nd) return;
+      flag(nd, ev.n + " lost", COL.bad);
+      if (show) { const l = links.find((x) => x.id === "in" + ev.c); if (l) { const [x, y] = qp(curve(l.from, l.to, l.bend), 0.5); burst(x, y, rgba(COL.bad, 1), 12, 120); } }
+    } else if (ev.k === "icmp") {
+      flag(nodes.unity, "port unreachable", COL.bad, 2.5); burst(nodes.unity.x, nodes.unity.y, rgba(COL.bad, 1), 16, 160);
+    } else if (ev.k === "late") {
+      flag(nodes.pi, "late Unity result", COL.warn);
+    } else if (ev.k === "cam") {
+      if (show) ring(nodes.camera, COL.cam, 1.8, 0.5, 1.5);
+    } else if (ev.k === "status") {
+      if (show) ring(nodes.pi, COL.st, 1.35, 0.45, 1);
+    }
+  }
+  function update(dt) {
+    const show = mode === "show";
+    spin += dt;
+    for (const l of links) {
+      // calm: a few dots per second (rate shown in labels); show-off: dense, like the real traffic
+      const vis = l.rate > 0 ? (show ? Math.min(38, 3 + Math.sqrt(l.rate) * 1.9) : Math.min(4, 0.8 + Math.sqrt(l.rate) * 0.22)) : 0;
+      l.acc += vis * dt;
+      while (l.acc >= 1) { l.acc -= 1; if (dots.length < (show ? 900 : 120)) dots.push({ l, t: 0, dur: show ? (l.id === "st" ? 1.6 : 1.0 + Math.random() * 0.25) : 1.6 }); }
+    }
+    dots = dots.filter((p) => (p.t += dt / p.dur) < 1 && links.includes(p.l));
+    const dur = show ? 0.45 : 0.6;
+    for (const c of comets) {
+      c.t += dt / dur;
+      if (c.t < 1) continue;
+      c.t = 0; c.stage++;
+      const ev = c.ev, U = nodes.unity, P = nodes.pi, nd = c.nd;
+      if (c.stage === 2) {
+        if (ev.d && ev.d[1] === null) { c.timeout = true; flag(U, "no answer in time", COL.bad); burst(U.x, U.y, rgba(COL.bad, 1), 10, 90); }
+        else if (ev.cue === "HIT") { flag(U, "HIT", COL.hit); ring(U, COL.hit, show ? 4.5 : 1.9, 1, show ? 4 : 2); burst(U.x, U.y, rgba(COL.hit, 1), 70, 360); float(U.x, U.y - U.r - 50, "HIT", COL.hit, 24); if (show) shake = 0.35; }
+        else if (ev.cue === "MISS") { flag(U, "swing missed", COL.miss); ring(U, COL.miss, show ? 3.2 : 1.7, 0.9, show ? 3 : 1.5); }
+        else if (show) ring(U, COL.res, 1.5, 0.4);
+      }
+      if (c.stage === 3 && c.timeout) { flag(P, ev.o + " sent", COL.bad); if (show) ring(P, COL.bad, 2.4, 0.8, 3); }
+      if (c.stage === 4) {
+        if (ev.cue === "HIT") { flag(nd, "HIT cue · " + fms(c.total), COL.hit); ring(nd, COL.hit, show ? 4 : 1.9, 1, show ? 4 : 2); burst(nd.x, nd.y, rgba(COL.hit, 1), 50, 280); if (show) shake = 0.25; }
+        else if (ev.cue === "MISS") { flag(nd, "miss cue", COL.miss); ring(nd, COL.miss, show ? 3 : 1.7, 0.9, show ? 3 : 1.5); }
+        else if (!["MISS", "HIT"].includes(ev.o)) flag(nd, ev.o, COL.bad, 1.2);
+        else if (show) ring(nd, latHue(c.total, 1), 1.7, 0.5, 1.5);
+        c.done = true;
+      }
+    }
+    comets = comets.filter((c) => !c.done);
+    for (const s of sparks) { s.t += dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= 0.94; s.vy *= 0.94; }
+    sparks = sparks.filter((s) => s.t < s.life);
+    for (const r of rings) r.t += dt; rings = rings.filter((r) => r.t < r.life);
+    for (const t of floats) t.t += dt; floats = floats.filter((t) => t.t < t.life);
+    for (const nd of [nodes.pi, nodes.unity, nodes.camera, ...ctrl.values()]) if (nd.flag && (nd.flag.t += dt) > nd.flag.life) nd.flag = null;
+    shake = Math.max(0, shake - dt);
+  }
+  function cometPath(c) {
+    const ev = c.ev, L = (id) => links.find((l) => l.id === id);
+    if (c.timeout && c.stage === 2) return null;          // no result from Unity: the Pi waits for its timeout
+    if ((!ev.d || ev.d[0] === null) && (c.stage === 1 || c.stage === 2)) return null;
+    const l = [L("in" + ev.c), L("ri"), L("res"), L("fb" + ev.c)][c.stage];
+    return l ? curve(l.from, l.to, l.bend) : null;
+  }
+  function nodeColor(nd) {
+    const st = nd.state || "missing";
+    if (st === "connected") return { pi: COL.pi, unity: COL.res, camera: COL.cam, ctrl: COL.cin }[nd.kind];
+    if (st === "stale") return COL.warn;
+    if (nd.kind === "camera") return COL.none;
+    return COL.bad;
+  }
+  function drawNode(nd, t) {
+    const st = nd.state || "missing", col = nodeColor(nd), show = mode === "show";
+    const blink = show && (st === "stale" || st === "down" || (st === "missing" && nd.kind !== "camera")) ? 0.45 + 0.55 * Math.abs(Math.sin(t * 3)) : 1;
+    if (show && st !== "missing") {
+      ctx.save(); ctx.globalCompositeOperation = DARK ? "lighter" : "source-over"; if (!DARK) ctx.globalAlpha = 0.16; const gs = nd.r * 3 * (1 + 0.05 * Math.sin(t * 2.2 + nd.x));
+      ctx.globalAlpha *= 0.7 * blink; ctx.drawImage(glow(rgba(col, 0.8), 64), nd.x - gs, nd.y - gs, gs * 2, gs * 2); ctx.restore();
+    }
+    ctx.save(); ctx.translate(nd.x, nd.y);
+    ctx.lineWidth = 2; ctx.strokeStyle = rgba(col, blink); ctx.fillStyle = COL.cvnode;
+    // light theme: soft drop shadow instead of a neon glow
+    if (st === "connected") { if (DARK) { ctx.shadowColor = rgba(col, 0.6); ctx.shadowBlur = show ? 18 : 8; } else { ctx.shadowColor = "rgba(15,23,42,0.18)"; ctx.shadowBlur = show ? 14 : 8; ctx.shadowOffsetY = 2; } }
+    if (st === "missing" || st === "down") ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    if (nd.kind === "pi") { for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; ctx.lineTo(Math.cos(a) * nd.r, Math.sin(a) * nd.r); } ctx.closePath(); }
+    else if (nd.kind === "unity") { const r = nd.r * 1.08; ctx.moveTo(0, -r); ctx.lineTo(r, 0); ctx.lineTo(0, r); ctx.lineTo(-r, 0); ctx.closePath(); }
+    else ctx.arc(0, 0, nd.r, 0, Math.PI * 2);
+    ctx.fill(); ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    if (!DARK && st !== "missing") { ctx.fillStyle = rgba(col, 0.1); ctx.fill(); }
+    ctx.stroke(); ctx.setLineDash([]);
+    if (show) {
+      const speed = nd.kind === "pi" ? 0.6 + Math.min(3, ((nd.info || {}).udp || 0) / 600) : 0.8;
+      ctx.strokeStyle = rgba(col, 0.5 * blink); ctx.lineWidth = 1.5;
+      for (let k = 0; k < 3; k++) { const a0 = spin * speed * (k % 2 ? -1 : 1) + k * 2.1; ctx.beginPath(); ctx.arc(0, 0, nd.r + 7 + k * 4, a0, a0 + 0.9 + 0.3 * k); ctx.stroke(); }
+    }
+    ctx.fillStyle = COL.text; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    if (nd.kind === "ctrl") { ctx.font = `700 ${Math.max(12, Math.round(nd.r * 0.8))}px Inter, system-ui, sans-serif`; ctx.fillText("C" + nd.id, 0, 1); }
+    else if (nd.kind === "pi") { ctx.font = `800 ${Math.round(nd.r * 0.5)}px Inter, system-ui, sans-serif`; ctx.fillText("Pi", 0, 1); }
+    else if (nd.kind === "unity") { ctx.font = `700 ${Math.max(12, Math.round(nd.r * 0.36))}px Inter, system-ui, sans-serif`; ctx.fillText("Unity", 0, 1); }
+    else { ctx.strokeStyle = rgba(col, 0.9); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, nd.r * 0.42, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.restore();
+    drawLabels(nd);
+  }
+  function labelLines(nd) {
+    const i = nd.info || {}, st = nd.state || "missing";
+    if (nd.kind === "ctrl") {
+      if (st === "missing") return [["Controller " + nd.id, COL.bad, true], ["silent", COL.bad]];
+      if (st === "stale") return [["Controller " + nd.id, COL.warn, true], ["stopped " + fage(i.age_ms), COL.warn]];
+      return [["Controller " + nd.id + (isSim(i.ip) ? " (sim)" : ""), COL.text, true], [`${frate(i.rate)} samples/s`, i.rate < 0.9 * (i.expected_hz || 200) ? COL.warn : COL.dim]];
+    }
+    if (nd.kind === "pi") {
+      const n = i.node || {};
+      return [["Raspberry Pi", COL.text, true], [n.running === false ? "pi_node not running" : `${i.ip || ""}`, n.running === false ? COL.bad : COL.dim]];
+    }
+    if (nd.kind === "unity") {
+      if (i.not_answering) return [["Unity", COL.bad, true], ["not answering", COL.bad]];
+      if (st === "missing") return [["Unity", COL.bad, true], [i.target_ip ? "no answer yet" : "nothing sent yet", COL.bad]];
+      return [[isSim(i.ip) ? "Unity (sim)" : "Unity", st === "connected" ? COL.text : COL.warn, true], [st === "stale" ? "silent " + fage(i.age_ms) : `${frate(i.rate_out)} answers/s`, st === "connected" ? COL.dim : COL.warn]];
+    }
+    if (st === "missing") return [["Camera off (optional)", COL.faint, false]];
+    return [[`Camera${isSim(i.ip) ? " (sim)" : ""} · ${frate(i.frame_rate)} frames/s`, st === "connected" ? COL.dim : COL.warn, false]];
+  }
+  function pill(x, y, text, color, bold, align) {
+    ctx.font = `${bold ? "700 " : ""}${fs}px Inter, system-ui, sans-serif`;
+    const tw = ctx.measureText(text).width, x0 = align === "left" ? x : x - tw / 2;
+    ctx.fillStyle = rgba(COL.cvlabel, 0.85); ctx.fillRect(x0 - 4, y - 1, tw + 8, fs + 4);
+    ctx.fillStyle = color; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillText(text, x0, y + 1);
+  }
+  function drawLabels(nd) {
+    const lines = labelLines(nd), lh = fs + 3;
+    if (nd.flag) { const f = nd.flag, a = Math.min(1, (f.life - f.t) / 0.4); ctx.globalAlpha = a; }
+    if (nd.kind === "camera") {
+      // camera: one line to the right of its node; event flags are not used for the camera
+      pill(nd.x + nd.r + 10, nd.y - lh / 2, lines[0][0], lines[0][1], false, "left"); ctx.globalAlpha = 1; return;
+    }
+    ctx.globalAlpha = 1;
+    let y0;
+    if (nd.kind === "pi") y0 = nd.y - nd.r - 8 - lh * (lines.length + 1);  // above the Pi: the camera link comes from below
+    else y0 = nd.y + nd.r + (nd.kind === "unity" ? 8 : 5);
+    const slotY = nd.kind === "pi" ? y0 : y0 + lh * lines.length;
+    if (nd.kind === "pi") y0 += lh;
+    lines.forEach(([txt, col, bold], k) => pill(nd.x, y0 + k * lh, txt, col, bold));
+    if (nd.flag) { const f = nd.flag; ctx.globalAlpha = Math.min(1, (f.life - f.t) / 0.4, f.t / 0.1); pill(nd.x, slotY, f.text, f.color, true); ctx.globalAlpha = 1; }
+  }
+  function draw(now) {
+    const t = now / 1000, show = mode === "show";
+    ctx.save(); ctx.clearRect(0, 0, W, H);
+    if (shake > 0) ctx.translate((Math.random() - 0.5) * 10 * shake, (Math.random() - 0.5) * 10 * shake);
+    if (show) {
+      ctx.strokeStyle = COL.cvgrid; ctx.lineWidth = 1; const off = (t * 8) % 40;
+      ctx.beginPath(); for (let x = -40 + off; x < W; x += 40) { ctx.moveTo(x, 0); ctx.lineTo(x, H); } for (let y = -40 + off; y < H; y += 40) { ctx.moveTo(0, y); ctx.lineTo(W, y); } ctx.stroke();
+    }
+    for (const l of links) {
+      const c = curve(l.from, l.to, l.bend), active = l.rate > 0;
+      ctx.strokeStyle = rgba(l.color, active ? (show ? 0.35 : DARK ? 0.4 : 0.45) : DARK ? 0.12 : 0.28); ctx.lineWidth = active ? l.width : 1; ctx.setLineDash(active ? [] : [4, 6]);
+      ctx.beginPath(); ctx.moveTo(c.a.x, c.a.y); ctx.quadraticCurveTo(c.cx, c.cy, c.b.x, c.b.y); ctx.stroke(); ctx.setLineDash([]);
+      if (active && show) { ctx.strokeStyle = rgba(l.color, DARK ? 0.12 : 0.1); ctx.lineWidth = l.width + 7; ctx.stroke(); }
+    }
+    // Pi <-> Unity rates: between the two curves, centred on the straight line, never on top of a node label
+    const ri = links.find((l) => l.id === "ri"), res = links.find((l) => l.id === "res");
+    if (ri && res) {
+      const P = nodes.pi, U = nodes.unity, mx = (P.x + P.r + U.x - U.r) / 2, my = (P.y + U.y) / 2;
+      ctx.font = `${fs}px ui-monospace, Menlo, Consolas, monospace`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      const a = `racket_input ${frate(ri.rate)}/s →`, b = `← input_result ${frate(res.rate)}/s`;
+      const tw = Math.max(ctx.measureText(a).width, ctx.measureText(b).width);
+      if (tw < U.x - U.r - P.x - P.r - 8) {
+        ctx.fillStyle = rgba(COL.cvlabel, 0.88); ctx.fillRect(mx - tw / 2 - 5, my - fs - 4, tw + 10, 2 * fs + 8);
+        ctx.fillStyle = rgba(COL.res, ri.rate || res.rate ? 1 : 0.5); ctx.fillText(b, mx, my - fs / 2 - 1);
+        ctx.fillStyle = rgba(COL.ri, ri.rate ? 1 : 0.5); ctx.fillText(a, mx, my + fs / 2 + 1);
+      }
+    }
+    // additive blending only on the dark theme: it is invisible on white
+    if (show && DARK) ctx.globalCompositeOperation = "lighter";
+    for (const p of dots) {
+      const c = curve(p.l.from, p.l.to, p.l.bend), [x, y] = qp(c, p.t);
+      if (show) { const [x2, y2] = qp(c, Math.max(0, p.t - 0.05)); ctx.strokeStyle = rgba(p.l.color, 0.55); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x, y); ctx.stroke(); if (DARK) { const s = p.l.id === "st" ? 5 : 7; ctx.drawImage(glow(rgba(p.l.color, 0.9), 32), x - s, y - s, s * 2, s * 2); } else { ctx.fillStyle = rgba(p.l.color, 0.9); ctx.beginPath(); ctx.arc(x, y, 2.8, 0, Math.PI * 2); ctx.fill(); } }
+      else { ctx.fillStyle = rgba(p.l.color, 0.85 * Math.min(1, p.t * 6, (1 - p.t) * 6)); ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fill(); }
+    }
+    for (const c of comets) {
+      const path = cometPath(c); if (!path) continue;
+      const e = c.t < 0.5 ? 2 * c.t * c.t : 1 - Math.pow(-2 * c.t + 2, 2) / 2, [x, y] = qp(path, e);
+      c.trail.push([x, y]); if (c.trail.length > (show ? 16 : 7)) c.trail.shift();
+      for (let i = 1; i < c.trail.length; i++) {
+        const a = i / c.trail.length; ctx.strokeStyle = c.color.replace(/[\d.]+\)$/, ((show ? 0.65 : 0.5) * a).toFixed(2) + ")"); ctx.lineWidth = c.size * 0.6 * a;
+        ctx.beginPath(); ctx.moveTo(c.trail[i - 1][0], c.trail[i - 1][1]); ctx.lineTo(c.trail[i][0], c.trail[i][1]); ctx.stroke();
+      }
+      if (show && DARK) { const s = c.size * 2.2; ctx.drawImage(glow(c.color.replace(/[\d.]+\)$/, "0.9)"), 64), x - s, y - s, s * 2, s * 2); }
+      else if (show) { ctx.save(); ctx.shadowColor = "rgba(15,23,42,0.25)"; ctx.shadowBlur = 6; ctx.fillStyle = c.color; ctx.beginPath(); ctx.arc(x, y, c.size * 0.6, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
+      else { ctx.fillStyle = c.color; ctx.beginPath(); ctx.arc(x, y, c.size, 0, Math.PI * 2); ctx.fill(); }
+    }
+    for (const s of sparks) { ctx.fillStyle = s.color.replace(/[\d.]+\)$/, (1 - s.t / s.life).toFixed(2) + ")"); ctx.fillRect(s.x - 1.5, s.y - 1.5, 3, 3); }
+    for (const r of rings) {
+      const p = r.t / r.life, rr = r.r0 + (r.r1 - r.r0) * (1 - Math.pow(1 - p, 3));
+      ctx.strokeStyle = r.color.startsWith("#") ? rgba(r.color, (show ? 1 : 0.7) * (1 - p)) : r.color; ctx.globalAlpha = r.color.startsWith("#") ? 1 : 1 - p; ctx.lineWidth = r.width * (1 - p) + 0.5;
+      ctx.beginPath(); ctx.arc(r.x, r.y, rr, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    ctx.globalCompositeOperation = "source-over";
+    for (const nd of [nodes.camera, nodes.unity, ...ctrl.values(), nodes.pi]) drawNode(nd, t);
+    for (const tx of floats) {
+      const p = tx.t / tx.life; ctx.globalAlpha = p < 0.15 ? p / 0.15 : 1 - Math.max(0, (p - 0.6) / 0.4);
+      ctx.font = `800 ${tx.size}px Inter, system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.fillStyle = tx.color; ctx.shadowColor = tx.color; ctx.shadowBlur = 14;
+      ctx.fillText(tx.text, tx.x, tx.y - 24 * p); ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+    }
+    if (!S) { ctx.fillStyle = COL.dim; ctx.font = `${fs + 2}px Inter, sans-serif`; ctx.textAlign = "center"; ctx.fillText("waiting for data from the Pi ...", W / 2, H / 2); }
+    if (paused) { ctx.fillStyle = rgba(COL.cvlabel, 0.88); ctx.fillRect(W - 90, 8, 82, fs + 8); ctx.fillStyle = COL.dim; ctx.font = `${fs}px Inter, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText("paused", W - 49, 12); }
+    ctx.restore();
+  }
+  // hover details for a device
+  function nodeAt(x, y) { for (const nd of [nodes.pi, nodes.unity, nodes.camera, ...ctrl.values()]) if (Math.hypot(x - nd.x, y - nd.y) < nd.r + 8) return nd; return null; }
+  function hoverHtml(nd) {
+    const i = nd.info || {};
+    if (nd.kind === "ctrl") return `<b>Controller ${nd.id}</b>${i.slot ? " · slot " + i.slot : ""}<br>${esc(i.ip ? i.ip + ":" + i.port : "no address yet")}<br>in ${frate(i.rate)}/s · replies ${frate(i.fb_rate)}/s<br>last sample ${fage(i.age_ms)}${i.last_outcome ? "<br>last reply " + esc(i.last_outcome) : ""}`;
+    if (nd.kind === "pi") { const n = i.node || {}; return `<b>Raspberry Pi</b> · ${esc(i.ip || "")}<br>${n.running ? `pi_node pid ${n.pid}, ${n.cpu_pct ?? "–"} % CPU` : "pi_node not running"}<br>pi_status ${frate((i.status || {}).status_rate)}/s to Unity<br>${fint(i.udp)} packets/s captured`; }
+    if (nd.kind === "unity") return `<b>Unity</b> · ${esc(i.ip || i.target_ip || "")}<br>racket_input ${frate(i.rate_in)}/s in · input_result ${frate(i.rate_out)}/s out<br>${isNum(i.tick_rate) ? "unity_tick " + frate(i.tick_rate) + "/s<br>" : ""}last result ${fage(i.age_ms)}`;
+    return `<b>Camera laptop</b> (optional)<br>${i.ip ? esc(i.ip) : "not sending"}<br>${frate(i.frame_rate)} frames/s · last ${fage(i.age_ms)}`;
+  }
+  canvas.addEventListener("mousemove", (e) => {
+    const r = canvas.getBoundingClientRect(), nd = nodeAt(e.clientX - r.left, e.clientY - r.top);
+    canvas.style.cursor = nd ? "help" : "default"; hover = nd;
+    if (nd) Tip.at(hoverHtml(nd), e.clientX, e.clientY); else Tip.off();
+  });
+  canvas.addEventListener("mouseleave", () => { hover = null; Tip.off(); });
+  let fitCheck = 0;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    if (!shown || document.hidden) { lastT = now; return; }
+    // calm mode draws at about 30 fps to keep the browser light
+    if (mode === "calm" && (++frameN & 1)) return;
+    if (++fitCheck % 20 === 0) { const r = canvas.getBoundingClientRect(); if (Math.abs(r.width - W) > 1 || Math.abs(r.height - H) > 1) resize(); }
+    const dt = Math.min(0.08, (now - lastT) / 1000); lastT = now;
+    if (!paused) update(dt);
+    draw(now);
+  }
+  window.addEventListener("resize", () => { measureChrome(); resize(); if (ST) renderStats(); });
+  resize(); requestAnimationFrame(frame);
+  return {
+    sync, event,
+    mode: (m) => { mode = m === "show" && !reduced ? "show" : "calm"; dots = []; sparks = []; floats = []; comets = []; links = links.filter((l) => l.id !== "st"); },
+    togglePause: () => (paused = !paused),
+    visible: (v) => { shown = v; if (v) { comets = []; dots = []; setTimeout(resize, 0); } },
+  };
+})();
+
+// ================================================================== start
+
+// ================================================================== process control (Setup tab, banner buttons)
+const LOOP = "127.0.0.1";
+// simulators run on the Pi (source 127.0.0.1) or on a laptop (source = the laptop IP the page reported)
+function simIps() {
+  const C = S && S.control; if (!C || !C.simulation) return [];
+  const out = [];
+  if (Object.values(C.sims || {}).some((u) => u.active)) out.push(LOOP);
+  if (C.remote && C.remote.active) out.push(C.remote.laptop_ip);
+  return out;
+}
+function isSim(ip) { return !!ip && simIps().includes(ip); }
+function realDevices() {
+  if (!S) return [];
+  const d = S.devices, out = [], sim = simIps(), real = (ip) => ip && ip !== LOOP && !sim.includes(ip);
+  for (const c of d.controllers) if (c.state === "connected" && real(c.ip)) out.push(`Controller ${c.id} (${c.ip})`);
+  if (d.unity.state === "connected" && real(d.unity.ip)) out.push(`Unity (${d.unity.ip})`);
+  if (d.camera.state === "connected" && real(d.camera.ip)) out.push(`camera (${d.camera.ip})`);
+  return out;
+}
+function nothingConnected() {
+  const d = S.devices;
+  return !d.controllers.some((c) => c.state === "connected") && d.unity.state !== "connected" && d.camera.state !== "connected";
+}
+const CTL = (() => {
+  const H = { "Content-Type": "application/json", "X-Motion-Dashboard": "1" };
+  let follow = true;
+  $("pConsole").addEventListener("scroll", (e) => { const c = e.target; if (c.clientHeight) follow = c.scrollHeight - c.scrollTop - c.clientHeight < 30; });
+  let det = null, loaded = false, busy = null, lastPoll = 0, lastSeenUnity = store.get("lastUnityIp", "");
+  // ---------------------------------------------------------------- laptop helper (tools/sim_agent.py)
+  const AGENT = "http://127.0.0.1:8765";
+  let where = store.get("simWhere", "pi") === "laptop" ? "laptop" : "pi";
+  let AG = null, agentErr = null, reported = false, lastReport = 0;
+  async function agent(path, body) {
+    const r = await fetch(AGENT + path, body === undefined ? { headers: { "X-Motion-Dashboard": "1" }, cache: "no-store" }
+      : { method: "POST", headers: H, body: JSON.stringify(body), cache: "no-store" });
+    let j = {}; try { j = await r.json(); } catch (e) { /* empty */ }
+    if (!r.ok) throw new Error(j.error || `laptop helper: HTTP ${r.status}`);
+    return j;
+  }
+  const agentRunning = () => !!AG && Object.values(AG.sims).some((x) => x.state === "running");
+  async function pollAgent() {
+    if (where !== "laptop") return;
+    try { AG = await agent("/status"); agentErr = null; } catch (e) { AG = null; agentErr = String(e.message || e); }
+    // the Pi cannot see laptop processes: tell it which simulators run there (SIMULATION badge, "(sim)" marks)
+    const running = agentRunning(), now = performance.now();
+    if (running && (!reported || now - lastReport > 2000)) {
+      lastReport = now; reported = true;
+      post("/api/control/sim_remote", { active: true, laptop_ip: AG.laptop_ip, sims: Object.keys(AG.sims).filter((k) => AG.sims[k].state === "running") }).catch(() => {});
+    } else if (!running && reported) { reported = false; post("/api/control/sim_remote", { active: false }).catch(() => {}); }
+    if (tab === "setup") render();
+  }
+  setInterval(pollAgent, 1000);
+  function setWhere(w) {
+    where = w === "laptop" ? "laptop" : "pi"; store.set("simWhere", where);
+    for (const b of document.querySelectorAll("#whereSeg button")) b.classList.toggle("on", b.dataset.where === where);
+    AG = null; agentErr = null; pollAgent(); render();
+  }
+  function piIds() {   // controller IDs pi_node expects, minus real controllers that are connected
+    const node = (S.sys || {}).pi_node || {}, cfg = node.running ? node.config || {} : {};
+    const realIds = new Set(S.devices.controllers.filter((c) => c.state === "connected" && c.ip && c.ip !== LOOP && !isSim(c.ip) && (!AG || c.ip !== AG.laptop_ip)).map((c) => c.id));
+    return Object.keys(cfg.controllers || {}).map(Number).filter((i) => !realIds.has(i));
+  }
+  function agentCmd() {
+    const host = location.hostname || (S.sys || {}).primary_ip || "<pi-ip>", port = location.port && location.port !== "8080" ? ":" + location.port : "";
+    return `.venv/bin/python tools/sim_agent.py --pi ${host}${port}`;
+  }
+  function copyText(text) {   // navigator.clipboard needs https; fall back to a selection copy
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    const t = document.createElement("textarea"); t.value = text; t.style.position = "fixed"; t.style.opacity = "0";
+    document.body.appendChild(t); t.select(); try { document.execCommand("copy"); } finally { t.remove(); }
+    return Promise.resolve();
+  }
+  const msgs = { pMsg: null, simMsg: null };
+  function say(id, lv, text) { msgs[id] = text ? { lv, text, t: performance.now() } : null; paintMsg(id); }
+  function paintMsg(id) { const m = msgs[id], e = $(id); if (!e) return; e.className = "fmsg" + (m ? " " + m.lv : ""); e.textContent = m ? m.text : ""; }
+  async function post(path, body) {
+    const r = await fetch(path, { method: "POST", headers: H, body: JSON.stringify(body || {}) });
+    let j = {}; try { j = await r.json(); } catch (e) { /* empty answer */ }
+    if (!r.ok) { const err = new Error(j.error || `HTTP ${r.status}`); err.data = j; err.status = r.status; throw err; }
+    return j;
+  }
+  function poll(force) {
+    if (!force && performance.now() - lastPoll < 2000) return;
+    lastPoll = performance.now();
+    fetch("/api/control").then((r) => r.json()).then((d) => { det = d; if (!loaded) fill(); render(); }).catch(() => {});
+  }
+  // ---------------------------------------------------------------- form
+  function ctrlRow(c) {
+    const opt = (vals, cur) => vals.map(([v, t]) => `<option value="${v}"${String(v) === String(cur) ? " selected" : ""}>${t}</option>`).join("");
+    return `<tr><td><input class="fi n2" data-f="id" type="number" min="1" max="255" step="1" value="${esc(c.id)}" aria-label="Controller ID"></td>
+      <td><select class="fi" data-f="slot" aria-label="Player slot">${opt([[1, "1"], [2, "2"], [3, "3"], [4, "4"]], c.slot)}</select></td>
+      <td><input class="fi n2" data-f="person" type="number" min="0" max="16" step="1" value="${esc(c.person)}" aria-label="Camera person (0 = none)"></td>
+      <td><select class="fi" data-f="hand" aria-label="Hand">${opt([["R", "right"], ["L", "left"]], c.hand)}</select></td>
+      <td><button type="button" class="rowbtn" data-rm title="Remove this controller">&#10005; Remove</button></td></tr>`;
+  }
+  function fill() {
+    const D = det.pi_defaults, c = det.pi_config || { ...D, unity_host: guessUnity() };
+    $("fUnity").value = c.unity_host || "";
+    $("fCtrls").innerHTML = c.controllers.map(ctrlRow).join("");
+    $("fTimeout").value = c.result_timeout_ms; $("fCue").value = c.cue_cutoff_ms; $("fShoulder").value = c.shoulder_width_m; $("fGrip").value = c.grip_forward_m;
+    const so = det.sim_options;
+    $("sUHit").value = so.unity.hit_every_s; $("sUMiss").value = so.unity.miss_every_s; $("sUDrop").value = Math.round(so.unity.drop_rate * 100);
+    $("sCRate").value = so.controllers.rate_hz; $("sCServe").value = so.controllers.serve_every_s; $("sCDur").value = so.controllers.duration_s;
+    $("sKRate").value = so.camera.rate_hz;
+    loaded = true; check(false);
+  }
+  function guessUnity() { const u = S && S.devices.unity; return u && u.ip && u.ip !== LOOP ? u.ip : lastSeenUnity; }
+  function noteUnity() {   // remember the last real Unity that answered, to prefill the form
+    const u = S.devices.unity;
+    if (u.state === "connected" && u.ip && u.ip !== LOOP && u.ip !== lastSeenUnity) { lastSeenUnity = u.ip; store.set("lastUnityIp", u.ip); }
+  }
+  function read() {
+    const rows = [...$("fCtrls").querySelectorAll("tr")].map((tr) => {
+      const g = (f) => tr.querySelector(`[data-f="${f}"]`).value.trim();
+      return { id: g("id"), slot: g("slot"), person: g("person") || "0", hand: g("hand") };
+    });
+    return { unity_host: $("fUnity").value.trim(), controllers: rows, result_timeout_ms: $("fTimeout").value, cue_cutoff_ms: $("fCue").value,
+      shoulder_width_m: $("fShoulder").value, grip_forward_m: $("fGrip").value };
+  }
+  const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+  // quick checks in the browser for immediate feedback; the Pi checks everything again
+  function check(show) {
+    const c = read(), errs = [];
+    for (const e of document.querySelectorAll("#piForm .err")) e.classList.remove("err");
+    const bad = (el, text) => { el.classList.add("err"); errs.push(text); };
+    if (!c.unity_host) { errs.push("Enter the Unity laptop IP"); if (show) $("fUnity").classList.add("err"); }
+    else if (!IPV4.test(c.unity_host)) bad($("fUnity"), `"${c.unity_host}" is not an IPv4 address like 10.24.99.20`);
+    const trs = [...$("fCtrls").querySelectorAll("tr")], seen = new Set();
+    if (!trs.length) errs.push("Add at least one controller");
+    if (trs.length > 4) errs.push("pi_node supports at most 4 controllers");
+    trs.forEach((tr, i) => {
+      const id = tr.querySelector('[data-f="id"]'), per = tr.querySelector('[data-f="person"]'), v = Number(id.value);
+      if (!/^\d+$/.test(id.value.trim()) || v < 1 || v > 255) bad(id, `Row ${i + 1}: the ID must be a whole number from 1 to 255`);
+      else if (seen.has(v)) bad(id, `Controller ID ${v} is used twice`);
+      seen.add(v);
+      if (!/^\d+$/.test(per.value.trim() || "0") || Number(per.value) > 16) bad(per, `Row ${i + 1}: the camera person must be 0 to 16`);
+    });
+    for (const [id, lo, hi, name] of [["fTimeout", 1, 1000, "Pi timeout"], ["fCue", 0, 1000, "Cue cutoff"], ["fShoulder", 0.1, 1, "Shoulder width"], ["fGrip", 0, 1.5, "Grip forward"]]) {
+      const el = $(id), v = Number(el.value);
+      if (el.value.trim() === "" || !isFinite(v) || v < lo || v > hi) { bad(el, `${name} must be between ${lo} and ${hi}`); $("fAdv").open = true; }
+    }
+    $("btnAddCtrl").disabled = trs.length >= 4;
+    const args = [`--unity-host ${c.unity_host || "?"}`, ...c.controllers.map((r) => `--controller ${r.id}:${r.slot}:${r.person}:${r.hand}`)];
+    const D = det ? det.pi_defaults : {};
+    for (const [k, flag] of [["result_timeout_ms", "--result-timeout-ms"], ["cue_cutoff_ms", "--cue-cutoff-ms"], ["shoulder_width_m", "--shoulder-width-m"], ["grip_forward_m", "--grip-forward-m"]])
+      if (Number(c[k]) !== D[k]) args.push(`${flag} ${c[k]}`);
+    $("fPreview").textContent = "./build/pi_node " + args.join(" ") + " --journal ~/evidence/<time>-pi_journal.csv";
+    if (show && errs.length) say("pMsg", "bad", errs[0] + (errs.length > 1 ? ` (+${errs.length - 1} more)` : ""));
+    else if (!errs.length && msgs.pMsg && msgs.pMsg.lv === "bad" && msgs.pMsg.form) say("pMsg");
+    if (show && errs.length) msgs.pMsg.form = true;
+    hintUnity();
+    return errs;
+  }
+  function hintUnity() {
+    const v = $("fUnity").value.trim(), last = lastSeenUnity;
+    let h = "";
+    if (v === LOOP) h = "127.0.0.1 = Unity runs on this Pi: use the Unity simulator below (Run demo).";
+    else if (last && last !== v) h = `Last Unity seen answering: <a href="#" data-useip="${esc(last)}" style="color:var(--info)">${esc(last)}</a> (click to use)`;
+    else if (last && last === v) h = "This is the Unity laptop that answered last.";
+    else h = "The laptop that runs Unity; it must answer to this Pi.";
+    setHTML("fUnityHint", h);
+  }
+  // ---------------------------------------------------------------- actions
+  async function withConfirm(path, body, flag) {
+    try { return await post(path, body); } catch (err) {
+      if (err.status === 409 && err.data && err.data[flag]) {
+        if (!window.confirm(err.message + "\n\nContinue anyway?")) { const e = new Error("Cancelled."); e.cancel = true; throw e; }
+        return post(path, { ...body, [flag === "need_confirm" ? "confirm" : "force"]: true });
+      }
+      throw err;
+    }
+  }
+  async function pi(action, fromBanner) {
+    if (busy) return;
+    let config;
+    if (action !== "stop") {
+      if (fromBanner && !(S.control || {}).configured) { setTab("setup", true); say("pMsg", "info", "Check the settings and press Start."); return; }
+      if (!fromBanner) {   // the banner buttons use the saved settings, the Setup buttons the form
+        if (!loaded) return;
+        const errs = check(true); if (errs.length) return;
+        config = read();
+      }
+    }
+    busy = action; say("pMsg", "info", { start: "Starting pi_node ...", stop: "Stopping pi_node ...", restart: "Restarting pi_node ..." }[action]); render();
+    try {
+      await withConfirm("/api/control/pi_node", { action, config }, "need_confirm");
+      say("pMsg", "good", { start: "pi_node started.", stop: "pi_node stopped.", restart: "pi_node restarted with these settings." }[action]);
+    } catch (err) {
+      say("pMsg", err.cancel ? "info" : "bad", err.cancel ? "Nothing changed." : err.message);
+      if (fromBanner && !err.cancel) setTab("setup", true);
+    }
+    busy = null; poll(true); setTimeout(() => poll(true), 1500);
+  }
+  function simOpts(kind) {
+    if (kind === "unity") return { hit_every_s: $("sUHit").value, miss_every_s: $("sUMiss").value, drop_rate: Number($("sUDrop").value) / 100 };
+    if (kind === "controllers") return { rate_hz: $("sCRate").value, serve_every_s: $("sCServe").value, duration_s: $("sCDur").value };
+    return { rate_hz: $("sKRate").value };
+  }
+  async function sim(kind, action) {
+    if (busy) return;
+    busy = "sim"; say("simMsg", "info", `${action === "start" ? "Starting" : "Stopping"} the ${kind} simulator${where === "laptop" ? " on this laptop" : ""} ...`); render();
+    try {
+      if (where === "laptop") {
+        if (action === "start") await agent("/start", { sim: kind, options: simOpts(kind), ids: kind === "controllers" ? piIds() : undefined });
+        else await agent("/stop", { sim: kind });
+        await pollAgent();
+      } else await post("/api/control/sim", { sim: kind, action, options: loaded ? simOpts(kind) : undefined });
+      say("simMsg", "good", `${kind[0].toUpperCase() + kind.slice(1)} simulator ${action === "start" ? "started" : "stopped"}.`);
+    } catch (err) { say("simMsg", "bad", err.message); }
+    busy = null; poll(true); setTimeout(() => poll(true), 1500);
+  }
+  async function laptopDemo(action) {
+    if (action === "stop") {
+      let err = null;
+      try { await agent("/stop", { sim: "all" }); } catch (e) { err = e; }
+      await post("/api/control/sim_remote", { active: false }).catch(() => {}); reported = false;
+      await post("/api/control/demo", { action: "stop" });
+      await pollAgent();
+      if (err) throw new Error("Demo stopped on the Pi, but the laptop helper did not answer: " + err.message);
+      return "Demo stopped.";
+    }
+    if (!AG) await pollAgent();
+    if (!AG) throw new Error("The laptop helper is not running. Start it with: " + agentCmd());
+    if (!AG.laptop_ip) throw new Error("The laptop helper finds no route to the Pi.");
+    const options = loaded ? { unity: simOpts("unity"), controllers: simOpts("controllers"), camera: simOpts("camera") } : undefined;
+    const r = await withConfirm("/api/control/demo", { action: "start", options, laptop_ip: AG.laptop_ip }, "need_force");
+    const so = det ? det.sim_options : {};
+    const optsFor = (k) => (loaded ? simOpts(k) : so[k] || {});
+    for (const k of ["unity", "controllers", "camera"]) await agent("/start", { sim: k, options: optsFor(k), ids: k === "controllers" ? r.ids : undefined });
+    await pollAgent();
+    return `Demo running: pi_node ${r.started_pi_node ? "started" : "kept"} with Unity at ${r.unity_host} (this laptop), simulators on this laptop. The devices appear in a few seconds.`;
+  }
+  async function demo(action, fromBanner) {
+    if (busy) return;
+    busy = "demo"; say("simMsg", "info", action === "start" ? "Starting the demo (this takes a few seconds) ..." : "Stopping the demo ..."); render();
+    if (where === "laptop" || (action === "stop" && S.control && S.control.remote && S.control.remote.active)) {
+      try { say("simMsg", "good", await laptopDemo(action)); } catch (err) {
+        say("simMsg", err.cancel ? "info" : "bad", err.cancel ? "Nothing changed." : err.message);
+        if (fromBanner && !err.cancel) setTab("setup", true);
+      }
+      busy = null; poll(true); setTimeout(() => poll(true), 2000); return;
+    }
+    try {
+      const options = action === "start" && loaded ? { unity: simOpts("unity"), controllers: simOpts("controllers"), camera: simOpts("camera") } : undefined;
+      const r = await withConfirm("/api/control/demo", { action, options }, "need_force");
+      say("simMsg", "good", action === "start" ? `Demo running${r.started_pi_node ? " (pi_node started for it)" : ""}. The simulated devices appear in a few seconds.` : "Demo stopped.");
+    } catch (err) {
+      say("simMsg", err.cancel ? "info" : "bad", err.cancel ? "Nothing changed." : err.message);
+      if (fromBanner && !err.cancel) setTab("setup", true);
+    }
+    busy = null; poll(true); setTimeout(() => poll(true), 2000);
+  }
+  // ---------------------------------------------------------------- render
+  function since(ms) { return ms ? `${new Date(ms).toLocaleTimeString()} (${fdur((Date.now() - ms) / 1000)})` : "–"; }
+  function simState(u) {
+    if (!u) return `<span class="faint">–</span>`;
+    if (u.active) return `<span class="good" title="since ${new Date(u.since_ms).toLocaleTimeString()}">&#10003; running</span>`;
+    if (u.state === "failed") return `<span class="bad">&#10005; failed</span> <span class="small faint">${esc(u.result)}</span>`;
+    return `<span class="faint">stopped</span>`;
+  }
+  function render() {
+    if (!S) return;
+    noteUnity();
+    const C = S.control || { available: false, pi_node: {}, sims: {} }, p = C.pi_node || {}, node = (S.sys || {}).pi_node || {};
+    const run = p.active || p.manual;
+    let lv, big, sub = "";
+    if (!C.available) { lv = "none"; big = "Process control is not installed"; sub = "The service pi-node.service or the permission rule is missing on this Pi. See tools/pi_dashboard/README.md, section \"Start and stop from the dashboard\"."; }
+    else if (busy && busy !== "sim") { lv = "info"; big = { start: "Starting ...", stop: "Stopping ...", restart: "Restarting ...", demo: "Working on the demo ..." }[busy]; }
+    else if (p.state === "activating") { lv = "info"; big = "Starting ..."; }
+    else if (p.active) { lv = "good"; big = "Running"; sub = `since ${since(p.since_ms)} · started from the dashboard${C.demo ? " for the demo" : ""}`; }
+    else if (p.manual) { lv = "good"; big = "Running (started in a terminal)"; sub = `pid ${node.pid}, up ${fdur(node.running_s)}. Stop sends it Ctrl+C. Restart runs it here as a service with the settings on the left.`; }
+    else if (p.state === "failed") { lv = "bad"; big = "Failed"; sub = `pi_node ended with an error (${esc(p.result || "?")}${p.exit && p.exit !== "0" ? ", exit code " + esc(p.exit) : ""}). The last lines are in the console below.`; }
+    else { lv = "none"; big = "Stopped"; sub = "Press Start to run pi_node with the settings on the left."; }
+    setHTML("pState", `<span class="dot ${lv}"></span><div style="min-width:0"><div class="big">${big}</div>${sub ? `<div class="small muted">${sub}</div>` : ""}</div>`);
+    $("pState").className = "pstate " + lv;
+    const dis = !C.available || !!busy;
+    $("btnStart").disabled = dis || run; $("btnStop").disabled = !!busy || !run; $("btnRestart").disabled = dis || !run;
+    $("btnLoop").disabled = false;
+    if (det) {
+      const con = $("pConsole"), txt = (det.console || []).join("\n") || "(no output yet)";
+      if (con.textContent !== txt) con.textContent = txt;
+      if (follow) con.scrollTop = con.scrollHeight;   // stays at the newest line unless the user scrolled up
+    }
+    // simulation
+    const lap = where === "laptop", piCfg = node.running ? node.config || {} : null, unityTarget = lap ? AG && AG.laptop_ip : LOOP;
+    const sims = lap ? Object.fromEntries(Object.entries((AG || {}).sims || {}).map(([k, x]) => [k, { active: x.state === "running", state: x.state === "running" ? "active" : x.state, since_ms: x.since_ms, result: x.exit_code !== null && x.exit_code !== undefined ? "exit code " + x.exit_code : "" }])) : C.sims || {};
+    setHTML("sUState", simState(sims.unity)); setHTML("sCState", simState(sims.controllers)); setHTML("sKState", simState(sims.camera));
+    for (const b of document.querySelectorAll("[data-sim]")) {
+      const u = sims[b.dataset.sim] || {}, start = b.dataset.sact === "start";
+      b.disabled = (lap ? !AG : !C.available) || !!busy || (start ? false : !u.active);
+      if (start && b.dataset.sim === "unity") {
+        const ok = piCfg && unityTarget && piCfg.unity_host === unityTarget;
+        b.disabled = b.disabled || !ok;
+        b.title = ok ? "" : `Only when pi_node sends to ${unityTarget || (lap ? "this laptop" : LOOP)} (use Run demo, or set that Unity IP)`;
+      }
+      if (start && b.dataset.sim === "controllers") { b.disabled = b.disabled || !piCfg; b.title = piCfg ? "" : "Start pi_node first: the simulator uses the controller IDs pi_node expects"; }
+    }
+    for (const b of document.querySelectorAll("#whereSeg button")) { b.classList.toggle("on", b.dataset.where === where); b.disabled = !!busy || !!C.demo || agentRunning() || Object.values(C.sims || {}).some((u) => u.active); }
+    for (const e of document.querySelectorAll(".wherename")) e.textContent = lap ? "on this laptop" : "on the Pi";
+    setHTML("whereNote", lap ? "takes the load off the Pi 3" : "nothing else needed; uses about one core of the Pi");
+    setHTML("demoText", lap ? `<b>Run demo</b> starts pi_node with Unity at this laptop (${esc(AG && AG.laptop_ip || "?")}) and the three simulators here. <b>Stop demo</b> stops them, and pi_node only if the demo started it.`
+      : `<b>Run demo</b> starts pi_node with Unity at 127.0.0.1 (if it is not running yet) and all three simulators on the Pi. <b>Stop demo</b> stops the simulators, and pi_node only if the demo started it.`);
+    if (!lap) setHTML("agentBox", "");
+    else if (AG) setHTML("agentBox", `<div class="agentbox good"><span class="good">&#10003;</span> Laptop helper running · this laptop is <code class="code">${esc(AG.laptop_ip || "not routable to the Pi")}</code> · simulators send to ${esc(AG.pi)}</div>`);
+    else setHTML("agentBox", `<div class="agentbox bad"><b><span class="bad">&#10005;</span> Laptop helper not running.</b> Start it in the repository folder on this laptop, then this box turns green:<br><pre class="cmd" id="agentCmd">${esc(agentCmd())}</pre><button type="button" id="btnCopyCmd">Copy</button>${agentErr && !/fetch|NetworkError|Load failed/i.test(agentErr) ? `<div class="small bad">${esc(agentErr)}</div>` : ""}</div>`);
+    const failed = lap && AG ? Object.entries(AG.sims).filter(([, x]) => x.state === "failed") : [];
+    setHTML("simOut", failed.map(([k, x]) => `<div class="warnbox" style="margin-top:0.7rem">The ${esc(k)} simulator on this laptop stopped with exit code ${esc(x.exit_code)}${k === "unity" ? " (is a real Unity running on this laptop? It also uses UDP 41050)" : ""}:<pre class="simout">${esc((x.output || []).slice(-8).join("\n"))}</pre></div>`).join(""));
+    $("btnDemo").disabled = (lap ? !AG : !C.available) || !!busy || C.demo;
+    $("btnDemoStop").disabled = !C.available || !!busy || !(C.simulation || C.demo);
+    const real = C.simulation ? realDevices() : [];
+    setHTML("simWarn", real.length ? `<div class="warnbox">Real devices are sending while the simulation runs: ${esc(real.join(", "))}. Their numbers mix with the simulated ones; stop the simulation for a real test.</div>` : "");
+    for (const id of Object.keys(msgs)) { const m = msgs[id]; if (m && m.lv === "good" && performance.now() - m.t > 8000) say(id); }
+    if (loaded) hintUnity();
+  }
+  // ---------------------------------------------------------------- banner
+  function bannerActions() {
+    const C = S.control;
+    if (!C || !C.available || !live) return "";
+    const p = C.pi_node, run = p.active || p.manual, b = [];
+    if (C.simulation) b.push(`<button type="button" class="stop" data-act="demo-stop">Stop demo</button>`);
+    if (run) { b.push(`<button type="button" data-act="restart">Restart</button>`, `<button type="button" class="stop" data-act="stop">Stop</button>`); }
+    else {
+      b.push(`<button type="button" class="primary" data-act="start">Start</button>`);
+      if (!C.simulation && nothingConnected()) b.push(`<button type="button" data-act="demo">Run demo</button>`);
+      b.push(`<button type="button" data-act="settings">Settings</button>`);
+    }
+    if (busy) return `<div class="bact"><span class="muted">Working ...</span></div>`;
+    return `<div class="bact">${b.join("")}</div>`;
+  }
+  // ---------------------------------------------------------------- events
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("button, a[data-useip]");
+    if (!t) return;
+    if (t.dataset.act) {
+      const a = t.dataset.act;
+      if (a === "settings") setTab("setup", true);
+      else if (a === "demo") demo("start", true);
+      else if (a === "demo-stop") demo("stop", true);
+      else pi(a, true);
+    } else if (t.dataset.sim) sim(t.dataset.sim, t.dataset.sact);
+    else if (t.dataset.useip !== undefined) { e.preventDefault(); $("fUnity").value = t.dataset.useip; check(false); }
+    else if (t.hasAttribute("data-rm")) { t.closest("tr").remove(); check(false); }
+    else if (t.id === "btnAddCtrl") {
+      const ids = [...$("fCtrls").querySelectorAll('[data-f="id"]')].map((x) => Number(x.value));
+      let id = 1; while (ids.includes(id)) id++;
+      $("fCtrls").insertAdjacentHTML("beforeend", ctrlRow({ id, slot: Math.min(4, ids.length + 1), person: 0, hand: "R" })); check(false);
+    }
+    else if (t.id === "btnLoop") { $("fUnity").value = LOOP; check(false); }
+    else if (t.id === "btnStart") pi("start");
+    else if (t.id === "btnStop") pi("stop");
+    else if (t.id === "btnRestart") pi("restart");
+    else if (t.id === "btnDemo") demo("start");
+    else if (t.id === "btnDemoStop") demo("stop");
+    else if (t.dataset.where) setWhere(t.dataset.where);
+    else if (t.id === "btnCopyCmd") copyText(agentCmd()).then(() => { t.textContent = "Copied"; setTimeout(() => { t.textContent = "Copy"; }, 1500); });
+  });
+  $("piForm").addEventListener("input", () => check(false));
+  $("piForm").addEventListener("change", () => check(false));
+  return { poll, render, bannerActions };
+})();
+setTheme(store.get("theme", "light"));
+setFx(store.get("fx", "calm"));
+setTab(location.hash.slice(1) || store.get("tab", "overview"), true);
+connect();
+</script>
+</body>
+</html>

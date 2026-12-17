@@ -1,0 +1,5 @@
+# Runtime on the Pi (Python 3.11+): only the Protobuf runtime, not older than the
+# protoc that generated ./generated (grpcio-tools 1.7x -> protobuf 7.35).
+protobuf>=7.35
+# Only where ./generated is (re)created or missing:
+# grpcio-tools
